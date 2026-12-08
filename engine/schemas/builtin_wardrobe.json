@@ -1,0 +1,107 @@
+{
+  "title": "붙박이장",
+  "description": "벽과 벽 사이를 채우는 붙박이장. 통마다 하부장(옷봉) + 상부장(옷봉, 이동선반, 머릿장)으로 상하 분절된다. 양옆 마감재, 여닫이 도어. 정면도(도어)와 내부도(몸통)를 그린다.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "가구 이름 (예: 가구1, 안방 붙박이장)"
+    },
+    "type": {
+      "type": "string",
+      "const": "builtin_wardrobe"
+    },
+    "wall_w": {
+      "type": "integer",
+      "description": "벽 사이 폭 (mm)",
+      "minimum": 400,
+      "maximum": 6000
+    },
+    "wall_h": {
+      "type": "integer",
+      "description": "바닥~천장 높이 (mm)",
+      "minimum": 1500,
+      "maximum": 3000
+    },
+    "depth": {
+      "type": "integer",
+      "description": "몸통 깊이 (mm). 재단표의 측판·선반 깊이에 쓰인다. 없으면 재단표에 '?'로 표시",
+      "minimum": 200,
+      "maximum": 800
+    },
+    "cabinets": {
+      "type": "integer",
+      "description": "통 수",
+      "minimum": 1,
+      "maximum": 8
+    },
+    "doors": {
+      "type": "integer",
+      "description": "문짝 수. 통 수의 배수 권장",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "head_h": {
+      "type": "integer",
+      "description": "머릿장 내부 높이 (mm)",
+      "minimum": 0,
+      "maximum": 800,
+      "default": 250
+    },
+    "garments": {
+      "type": "object",
+      "description": "의류 표현",
+      "properties": {
+        "cabinet": {
+          "type": "integer",
+          "description": "의류를 그릴 통 번호(1부터)",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "offsets": {
+          "type": "array",
+          "description": "통 안쪽에서 옷 위치들 (mm)",
+          "items": {
+            "type": "number",
+            "description": "x 위치 (mm)",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "cabinet",
+        "offsets"
+      ]
+    },
+    "drawer": {
+      "type": "object",
+      "description": "하부 서랍",
+      "properties": {
+        "cabinet": {
+          "type": "integer",
+          "description": "서랍을 넣을 통 번호(1부터)",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "h": {
+          "type": "integer",
+          "description": "서랍 도어 높이 (mm)",
+          "minimum": 80,
+          "maximum": 600,
+          "default": 200
+        }
+      },
+      "required": [
+        "cabinet"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "wall_w",
+    "wall_h",
+    "cabinets",
+    "doors"
+  ]
+}

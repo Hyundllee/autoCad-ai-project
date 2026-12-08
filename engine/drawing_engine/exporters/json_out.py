@@ -2,7 +2,7 @@
 import json
 
 
-def to_dict(d, info=None):
+def to_dict(d, info=None, parts=None):
     G = d.G
     return {
         "version": 1,
@@ -18,9 +18,10 @@ def to_dict(d, info=None):
             "texts": [dict(pt=list(pt), h=h, s=s) for pt, h, s in G["texts"]],
         },
         "info": info or [],
+        "cutlist": [p.to_dict() for p in (parts or [])],
     }
 
 
-def write_json(d, path, info=None):
+def write_json(d, path, info=None, parts=None):
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(to_dict(d, info), f, ensure_ascii=False, indent=1)
+        json.dump(to_dict(d, info, parts), f, ensure_ascii=False, indent=1)

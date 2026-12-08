@@ -1,30 +1,63 @@
-"""붙박이장: 통마다 하부장 + 상부장(이동선반 + 머릿장), 옷봉, 선택적으로 서랍·의류 표현.
-
-입력 (projects/*.json):
-  wall_w, wall_h     벽 사이 폭, 바닥~천장 높이
-  cabinets, doors    통 수, 문짝 수
-  head_h             머릿장 내부 높이
-  garments           {"cabinet": 1-기준 통 번호, "offsets": [통 안쪽에서 x 위치들]}  (선택)
-  drawer             {"cabinet": 1-기준 통 번호, "h": 서랍 도어 높이}            (선택)
-"""
+"""붙박이장: 통마다 하부장 + 상부장(이동선반 + 머릿장), 옷봉, 선택적으로 서랍·의류 표현."""
+from ..schema import P
 from ..symbols import rod, garment
+from ..cutlist import Parts
+
+LABEL = "붙박이장"
+DESCRIPTION = ("벽과 벽 사이를 채우는 붙박이장. 통마다 하부장(옷봉) + 상부장(옷봉, 이동선반, 머릿장)으로 "
+               "상하 분절된다. 양옆 마감재, 여닫이 도어. 정면도(도어)와 내부도(몸통)를 그린다.")
+
+PARAMS = {
+    "wall_w": P("int", "벽 사이 폭", "mm", min=400, max=6000, example=1840),
+    "wall_h": P("int", "바닥~천장 높이", "mm", min=1500, max=3000, example=2340),
+    "depth": P("int", "몸통 깊이", "mm", min=200, max=800, required=False,
+               note="재단표의 측판·선반 깊이에 쓰인다. 없으면 재단표에 '?'로 표시"),
+    "cabinets": P("int", "통 수", min=1, max=8, example=2),
+    "doors": P("int", "문짝 수", min=1, max=16, example=4, note="통 수의 배수 권장"),
+    "head_h": P("int", "머릿장 내부 높이", "mm", default=250, min=0, max=800),
+    "garments": P("object", "의류 표현", required=False, fields={
+        "cabinet": P("int", "의류를 그릴 통 번호(1부터)", min=1, max=8),
+        "offsets": P("array", "통 안쪽에서 옷 위치들", "mm", items=P("number", "x 위치", "mm", min=0)),
+    }),
+    "drawer": P("object", "하부 서랍", required=False, fields={
+        "cabinet": P("int", "서랍을 넣을 통 번호(1부터)", min=1, max=8),
+        "h": P("int", "서랍 도어 높이", "mm", default=200, min=80, max=600),
+    }),
+}
+
+
+def check(s):
+    e = []
+    for k in ("garments", "drawer"):
+        if k in s and s[k]["cabinet"] > s["cabinets"]:
+            e.append(f"{k}.cabinet: 통 번호는 1~{s['cabinets']} 사이여야 합니다 (입력: {s[k]['cabinet']})")
+    return e
+
+
+def calc(R, spec):
+    """도면과 재단표가 같이 쓰는 치수 계산."""
+    W, H = spec["wall_w"], spec["wall_h"]
+    F = R("clearance.filler_w")
+    BOT, TOP, CBOT = R("clearance.door_floor"), R("clearance.door_ceiling"), R("clearance.carcass_floor")
+    T, HEAD = R("material.panel_t"), spec["head_h"]
+    NCAB, NDOOR = spec["cabinets"], spec["doors"]
+    INNER = W - 2 * F
+    y0, y1, yc0 = BOT, H - TOP, CBOT
+    CARC = y1 - yc0                               # 몸통 전체 높이
+    SEC_TOT = CARC - (5 * T + HEAD)               # 판 5장 + 머릿장 제외한 옷칸 합
+    LOWER = R.round_height(2 * T + SEC_TOT / 2)   # 하부장 높이 (0/5 단위)
+    return dict(W=W, H=H, F=F, BOT=BOT, TOP=TOP, CBOT=CBOT, T=T, HEAD=HEAD, NCAB=NCAB, NDOOR=NDOOR,
+                INNER=INNER, DW=INNER / NDOOR, CW=INNER / NCAB, y0=y0, y1=y1, yc0=yc0,
+                CARC=CARC, LOWER=LOWER, UPPER=CARC - LOWER)
 
 
 def build(d, spec, oy=0):
     R = d.R
-    W, H = spec["wall_w"], spec["wall_h"]
-    F = R("clearance.filler_w")
-    BOT, TOP, CBOT = R("clearance.door_floor"), R("clearance.door_ceiling"), R("clearance.carcass_floor")
-    WALL, T = R("layout.wall_t"), R("material.panel_t")
-    HEAD, NCAB, NDOOR = spec["head_h"], spec["cabinets"], spec["doors"]
-
-    INNER = W - 2 * F
-    DW, CW = INNER / NDOOR, INNER / NCAB
-    y0, y1, yc0 = BOT, H - TOP, CBOT
-    CARC = y1 - yc0                         # 몸통 전체 높이
-    SEC_TOT = CARC - (5 * T + HEAD)         # 판 5장 + 머릿장 제외한 옷칸 합
-    LOWER = R.round_height(2 * T + SEC_TOT / 2)   # 하부장 높이 (0/5 단위)
-    UPPER = CARC - LOWER
+    c_ = calc(R, spec)
+    W, H, F, BOT, T, HEAD = c_["W"], c_["H"], c_["F"], c_["BOT"], c_["T"], c_["HEAD"]
+    NCAB, NDOOR, DW, CW = c_["NCAB"], c_["NDOOR"], c_["DW"], c_["CW"]
+    y0, y1, yc0, LOWER, UPPER = c_["y0"], c_["y1"], c_["yc0"], c_["LOWER"], c_["UPPER"]
+    WALL = R("layout.wall_t")
     Y = lambda v: oy + v
 
     def walls(ox):
@@ -86,3 +119,33 @@ def build(d, spec, oy=0):
 
     return dict(id=spec["id"], door_w=DW, cab_w=CW, lower=LOWER, upper=UPPER,
                 sec_lower=LOWER - 2 * T, sec_upper=UPPER - 3 * T - HEAD, door_h=y1 - y0)
+
+
+def parts(R, spec):
+    """재단표: 판재 + 철물."""
+    c = calc(R, spec)
+    T, DT = c["T"], R("door.thickness")
+    D = spec.get("depth")                      # 없으면 None → 재단표에 '?'
+    p = Parts(spec["id"])
+    iw = c["CW"] - 2 * T                       # 통 안쪽 폭 (바닥·천판·선반)
+    n = c["NCAB"]
+    # 도어·마감재
+    p.panel("도어", DT, c["DW"], c["y1"] - c["y0"], c["NDOOR"], "여닫이")
+    p.panel("마감재", None, c["F"], c["y1"] - c["y0"], 2, "양옆, 두께·깊이 현장 확인")
+    p.hw("경첩", None, c["NDOOR"], "도어 수 기준 — 도어당 경첩 수(높이에 따라 3~4개)를 곱해서 발주")
+    # 몸통: 통마다 하부장 / 상부장 (분절)
+    p.panel("하부장 측판", T, D, c["LOWER"], 2 * n)
+    p.panel("하부장 바닥판·천판", T, iw, D, 2 * n)
+    p.panel("상부장 측판", T, D, c["UPPER"], 2 * n)
+    p.panel("상부장 바닥판·천판", T, iw, D, 2 * n)
+    p.panel("이동선반", T, iw, D, n, "머릿장 아래, 깊이 조정 가능")
+    p.hw("옷봉", iw, 2 * n, "통마다 상·하 1개, 길이 = 통 안쪽 폭")
+    p.hw("옷봉 브라켓", None, 4 * n)
+    drw = spec.get("drawer")
+    if drw:
+        fill = R("drawer.side_filler")
+        p.panel("서랍 위 선반", T, iw, D, 1, "손 넣는 공간 위")
+        p.panel("서랍 도어", DT, iw - 2 * fill, drw["h"], 1, "언더레일")
+        p.panel("서랍 옆 마감재", None, fill, drw["h"], 2, "경첩 간섭 회피")
+        p.hw("서랍 언더레일", None, 1, "세트")
+    return p

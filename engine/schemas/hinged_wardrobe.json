@@ -1,0 +1,68 @@
+{
+  "title": "여닫이장",
+  "description": "벽과 벽 사이에 들어가는 여닫이장. 통마다 여닫이 도어 2짝(쌍문), 몸통은 하부장/상부장 절반 분절, 장마다 이동선반을 같은 간격(EQ)으로 넣는다. 도어 도면, 몸통 도면, TOP VIEW를 그린다.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "가구 이름 (예: 가구1, 안방 붙박이장)"
+    },
+    "type": {
+      "type": "string",
+      "const": "hinged_wardrobe"
+    },
+    "wall_w": {
+      "type": "integer",
+      "description": "벽 사이 폭 (mm)",
+      "minimum": 400,
+      "maximum": 6000
+    },
+    "wall_h": {
+      "type": "integer",
+      "description": "바닥~천장 높이 (mm)",
+      "minimum": 1500,
+      "maximum": 3000
+    },
+    "depth": {
+      "type": "integer",
+      "description": "전체 깊이 (몸통 + 도어) (mm)",
+      "minimum": 200,
+      "maximum": 800
+    },
+    "clear_left": {
+      "type": "integer",
+      "description": "왼쪽 벽 여유 (mm)",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0
+    },
+    "clear_right": {
+      "type": "integer",
+      "description": "오른쪽 벽 여유 (mm)",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0
+    },
+    "cabinets": {
+      "type": "integer",
+      "description": "통 수",
+      "minimum": 1,
+      "maximum": 8
+    },
+    "shelves_per_section": {
+      "type": "integer",
+      "description": "하부장·상부장 각각의 이동선반 개수",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 3
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "wall_w",
+    "wall_h",
+    "depth",
+    "cabinets"
+  ]
+}

@@ -9,7 +9,7 @@
 
 | 폴더 | 내용 | 단계 |
 |---|---|---|
-| `engine/` | 도면 엔진 (Python). 가구 사양 → 선·치수·문자 계산 → SCR / DXF / JSON 출력 | 0~1단계 ✅ 진행 중 |
+| `engine/` | 도면 엔진 (Python). 가구 사양 검사 → 선·치수·문자 계산 → SCR / DXF / JSON / 재단표 | 0~1단계 ✅ |
 | `plugin/` | 오토캐드 플러그인 (C# .NET). JSON을 받아 도면에 그리기 | 2단계 |
 | `panel/` | 오토캐드 안 채팅 패널 (WebView2 + HTML/JS) | 3단계 |
 | `server/` | 엔진 API, 로그인, 구독 결제 | 4단계 |
@@ -20,13 +20,16 @@
 ```bash
 cd engine
 pip install ezdxf matplotlib
-python build.py                 # projects/sample.json → out/wardrobe_master.*
-python tests/test_engine.py     # 기본 검사
+python build.py                 # projects/sample.json → out/wardrobe_master.* (도면 + 재단표)
+python build.py --check         # 입력값 검사만
+python build.py --schemas       # 입력 형식 문서·AI 도구용 스키마 다시 만들기
+python tests/test_engine.py     # 자동 검사
 ```
 
 - 작도 규칙·스타일 바꾸기: `engine/config/rules.json`
-- 가구 추가·수정: `engine/projects/sample.json`
-- 새 가구 종류 추가: `engine/drawing_engine/furniture/`에 파일을 만들고 `__init__.py`의 `TYPES`에 등록
+- 가구 추가·수정: `engine/projects/sample.json` (입력 형식: [docs/input-format.md](docs/input-format.md))
+- 재단표 표기·계산 방식: [docs/cutlist.md](docs/cutlist.md)
+- 새 가구 종류 추가: `engine/drawing_engine/furniture/`에 파일(PARAMS, calc, build, parts)을 만들고 `__init__.py`의 `MODULES`에 등록
 
 ## 오토캐드에서 보기 (현재 방식)
 

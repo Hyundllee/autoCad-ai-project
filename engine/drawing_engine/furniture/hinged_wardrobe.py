@@ -1,24 +1,30 @@
-"""여닫이장: 통마다 도어 2짝, 몸통은 상하 절반 분절, 장마다 이동선반 EQ. 도어 도면 + 몸통 도면 + TOP VIEW.
-
-입력 (projects/*.json):
-  wall_w, wall_h, depth      벽 사이 폭, 바닥~천장 높이, 깊이(몸통 + 도어)
-  clear_left, clear_right    좌/우 벽 여유
-  cabinets                   통 수
-  shelves_per_section        하부장·상부장 각각의 이동선반 개수 (EQ 간격)
-"""
+"""여닫이장: 통마다 도어 2짝, 몸통은 상하 절반 분절, 장마다 이동선반 EQ. 도어 도면 + 몸통 도면 + TOP VIEW."""
 import math
+from ..schema import P
+from ..cutlist import Parts
+
+LABEL = "여닫이장"
+DESCRIPTION = ("벽과 벽 사이에 들어가는 여닫이장. 통마다 여닫이 도어 2짝(쌍문), 몸통은 하부장/상부장 절반 분절, "
+               "장마다 이동선반을 같은 간격(EQ)으로 넣는다. 도어 도면, 몸통 도면, TOP VIEW를 그린다.")
+
+PARAMS = {
+    "wall_w": P("int", "벽 사이 폭", "mm", min=400, max=6000, example=2928),
+    "wall_h": P("int", "바닥~천장 높이", "mm", min=1500, max=3000, example=2345),
+    "depth": P("int", "전체 깊이 (몸통 + 도어)", "mm", min=200, max=800, example=375),
+    "clear_left": P("int", "왼쪽 벽 여유", "mm", default=0, min=0, max=100),
+    "clear_right": P("int", "오른쪽 벽 여유", "mm", default=0, min=0, max=100),
+    "cabinets": P("int", "통 수", min=1, max=8, example=3),
+    "shelves_per_section": P("int", "하부장·상부장 각각의 이동선반 개수", default=3, min=0, max=10),
+}
 
 
-def build(d, spec, oy=0):
-    R = d.R
+def calc(R, spec):
+    """도면과 재단표가 같이 쓰는 치수 계산."""
     B_W, B_H, B_D = spec["wall_w"], spec["wall_h"], spec["depth"]
     NCAB, NSH = spec["cabinets"], spec["shelves_per_section"]
-    T, WALL = R("material.panel_t"), R("layout.wall_t")
+    T = R("material.panel_t")
     DBOT, DTOP, CBOT = R("clearance.door_floor"), R("clearance.door_ceiling"), R("clearance.carcass_floor")
     DT = R("door.thickness")
-    HW, HH, HY, HEDGE = (R("door.handle")[k] for k in ("w", "h", "center_y", "edge"))
-    SWING = R("door.topview_swing_angle")
-
     xL, xR = spec["clear_left"], B_W - spec["clear_right"]
     FW = xR - xL
     cw = R.eq_split(FW, NCAB)                    # 정수 EQ 분할, 나머지는 한 칸에 몰기
@@ -34,6 +40,21 @@ def build(d, spec, oy=0):
     cy0 = CBOT
     CARC = dy1 - cy0                             # 몸통 상단 = 도어 상단
     LOW = R.round_height(CARC / 2); UP = CARC - LOW   # 절반 분절 (0/5 단위)
+    return dict(B_W=B_W, B_H=B_H, B_D=B_D, NCAB=NCAB, NSH=NSH, T=T, DBOT=DBOT, DTOP=DTOP, CBOT=CBOT, DT=DT,
+                cw=cw, dw=dw, cab_x=cab_x, door_x=door_x, dy0=dy0, dy1=dy1, cy0=cy0, CARC=CARC, LOW=LOW, UP=UP,
+                CD=B_D - DT)
+
+
+def build(d, spec, oy=0):
+    R = d.R
+    c_ = calc(R, spec)
+    B_W, B_H, B_D, NCAB, NSH, T = (c_[k] for k in ("B_W", "B_H", "B_D", "NCAB", "NSH", "T"))
+    DT = c_["DT"]
+    cw, dw, cab_x, door_x = c_["cw"], c_["dw"], c_["cab_x"], c_["door_x"]
+    dy0, dy1, cy0, LOW, UP = c_["dy0"], c_["dy1"], c_["cy0"], c_["LOW"], c_["UP"]
+    WALL = R("layout.wall_t")
+    HW, HH, HY, HEDGE = (R("door.handle")[k] for k in ("w", "h", "center_y", "edge"))
+    SWING = R("door.topview_swing_angle")
     Y = lambda y: oy + y
 
     def walls(ox):
@@ -112,3 +133,23 @@ def build(d, spec, oy=0):
 
     return dict(id=spec["id"], door_w=dw, cab_w=cw, lower=LOW, upper=UP,
                 gap_lower=(LOW - 2 * T - NSH * T) / (NSH + 1), gap_upper=(UP - 2 * T - NSH * T) / (NSH + 1))
+
+
+def parts(R, spec):
+    """재단표: 판재 + 철물. 몸통 깊이 = 전체 깊이 - 도어 두께."""
+    c = calc(R, spec)
+    T, DT, CD, n = c["T"], c["DT"], c["CD"], c["NCAB"]
+    p = Parts(spec["id"])
+    for w in c["dw"]:
+        p.panel("도어", DT, w, c["dy1"] - c["dy0"], 1, "여닫이")
+    for w in c["cw"]:
+        iw = w - 2 * T
+        p.panel("하부장 측판", T, CD, c["LOW"], 2)
+        p.panel("하부장 바닥판·천판", T, iw, CD, 2)
+        p.panel("상부장 측판", T, CD, c["UP"], 2)
+        p.panel("상부장 바닥판·천판", T, iw, CD, 2)
+        if c["NSH"]:
+            p.panel("이동선반", T, iw, CD, 2 * c["NSH"], "깊이 조정 가능")
+    p.hw("손잡이", R("door.handle")["h"], n, f"통마다 1개, 센터 바닥에서 {R('door.handle')['center_y']}")
+    p.hw("경첩", None, 2 * n, "도어 수 기준 — 도어당 경첩 수(높이에 따라 3~4개)를 곱해서 발주")
+    return p
