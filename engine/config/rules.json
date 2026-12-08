@@ -1,0 +1,84 @@
+{
+  "_설명": "작도 규칙과 도면 스타일. 이 파일만 바꾸면 모든 가구 도면에 반영됩니다. 단위 mm.",
+
+  "material": {
+    "panel_t": 18
+  },
+
+  "clearance": {
+    "door_floor": 20,
+    "door_ceiling": 10,
+    "carcass_floor": 60,
+    "filler_w": 20
+  },
+
+  "rounding": {
+    "height_split_unit": 5,
+    "eq_remainder": "last"
+  },
+
+  "drawer": {
+    "hand_space": 25,
+    "side_filler": 40,
+    "v_top_inset": 20,
+    "v_bottom_inset": 10,
+    "label": "서랍(언더레일)"
+  },
+
+  "rod": {
+    "gap_below_shelf": 20,
+    "height": 30,
+    "bracket_w": 15,
+    "bracket_extra": 5
+  },
+
+  "door": {
+    "thickness": 20,
+    "topview_swing_angle": 12,
+    "handle": { "w": 20, "h": 130, "center_y": 1100, "edge": 30 }
+  },
+
+  "labels": {
+    "movable_shelf": "이동선반",
+    "front_title": "정면도",
+    "interior_title": "내부도"
+  },
+
+  "layout": {
+    "wall_t": 100,
+    "interior_offset_x": 3800,
+    "furniture_spacing_y": 3700,
+    "topview_offset_y": 1100
+  },
+
+  "dimension": {
+    "chain_offset": 150,
+    "total_offset": 330,
+    "left_offset": 150,
+    "left_total_extra": 200,
+    "inner_offset": 20,
+    "comma_from": 1000
+  },
+
+  "style": {
+    "font": "malgun.ttf",
+    "text_style": "KOR",
+    "text_h": 45,
+    "title_h": 70,
+    "title_offset": 200,
+    "label_above_shelf": 40,
+    "layers": {
+      "A-WALL": 8, "A-FLOOR": 7, "FILLER": 7, "DOOR": 7, "DOOR-OPEN": 8,
+      "CARCASS": 7, "SHELF": 7, "ROD": 3, "ROD-BRKT": 5, "DRAWER": 7,
+      "DRAWER-V": 8, "HANDLE": 7, "DOOR-SWING": 8, "SHIRT": 7, "DIM": 8, "TEXT": 7
+    },
+    "hidden_layers": ["DRAWER-V", "DOOR-SWING"],
+    "hidden_ltscale": 3,
+    "hatch": { "pattern": "ANSI31", "scale": 10, "color": 8 },
+    "dimvars": {
+      "DIMLFAC": 1, "DIMALT": 0, "DIMRND": 0, "DIMSCALE": 20, "DIMTXT": 2.5, "DIMASZ": 1.5,
+      "DIMEXO": 1, "DIMEXE": 1.25, "DIMGAP": 0.8, "DIMTAD": 1, "DIMTIH": 0, "DIMTOH": 0,
+      "DIMCLRT": 3, "DIMCLRD": 8, "DIMCLRE": 8, "DIMDEC": 0, "DIMZIN": 8
+    }
+  }
+}

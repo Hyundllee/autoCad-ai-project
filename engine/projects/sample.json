@@ -1,0 +1,30 @@
+{
+  "_설명": "한 도면 파일에 들어갈 가구 목록. 위에서부터 아래로 배치됩니다 (layout.furniture_spacing_y 간격).",
+  "name": "가구 도면 샘플",
+  "furniture": [
+    {
+      "id": "가구1",
+      "type": "builtin_wardrobe",
+      "_종류": "붙박이장 (하부장 + 상부장 + 머릿장, 옷봉)",
+      "wall_w": 1840,
+      "wall_h": 2340,
+      "cabinets": 2,
+      "doors": 4,
+      "head_h": 250,
+      "garments": { "cabinet": 1, "offsets": [230, 430] },
+      "drawer": { "cabinet": 2, "h": 200 }
+    },
+    {
+      "id": "가구2",
+      "type": "hinged_wardrobe",
+      "_종류": "여닫이장 (통마다 도어 2짝, 상하 절반 분절, 이동선반 EQ)",
+      "wall_w": 2928,
+      "wall_h": 2345,
+      "depth": 375,
+      "clear_left": 2,
+      "clear_right": 3,
+      "cabinets": 3,
+      "shelves_per_section": 3
+    }
+  ]
+}
