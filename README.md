@@ -1,6 +1,8 @@
-# AutoCAD AI 어시스턴트 (가칭)
+# MOA CAD AI 도우미
 
-오토캐드 기본 화면 옆에 붙는 가구 도면 AI 어시스턴트.
+오토캐드 기본 화면 옆에 붙는 가구 도면 AI 도우미.
+
+<img src="docs/images/panel-chat.png" width="300" alt="MOA CAD AI 도우미 패널">
 사용자는 본인 AI를 연결해서 말로 요청하고, 도면은 **도면 엔진의 규칙대로** 그려진다.
 
 전체 계획: [docs/process.md](docs/process.md) · 변경 기록: [CHANGELOG.md](CHANGELOG.md)

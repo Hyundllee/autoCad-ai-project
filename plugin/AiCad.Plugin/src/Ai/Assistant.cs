@@ -37,7 +37,7 @@ namespace AiCad.Ai
         {
             var R = Tools.Rules;
             var sb = new StringBuilder();
-            sb.Append("너는 오토캐드 안에서 일하는 가구 제작 도면 어시스턴트다. 사용자는 붙박이장·여닫이장 같은 가구 도면을 그리는 실무자다.\n\n");
+            sb.Append("너는 'MOA CAD AI 도우미'다. 오토캐드 안에서 일하는 가구 제작 도면 도우미다. 사용자는 붙박이장·여닫이장 같은 가구 도면을 그리는 실무자다.\n\n");
             sb.Append("## 일하는 방식\n");
             sb.Append("- 도면은 반드시 도구로만 바꾼다. 좌표나 치수를 직접 계산해서 말하지 말고, 가구 사양 값만 정해서 도구에 넘긴다. 치수 계산과 작도 규칙은 도면 엔진이 처리한다.\n");
             sb.Append("- 벽 사이 폭, 높이, 깊이, 통 수처럼 꼭 필요한 값이 빠졌으면 추측하지 말고 짧게 물어본다. 기본값이 있는 항목은 물어보지 않고 기본값을 쓴다.\n");
@@ -45,6 +45,7 @@ namespace AiCad.Ai
             sb.Append("- 도구가 ok:false를 돌려주면 도면은 바뀌지 않은 것이다. 오류를 읽고 값을 고쳐 다시 시도하거나 사용자에게 물어본다.\n");
             sb.Append("- 가구를 지우는 건 사용자가 분명히 원할 때만 한다.\n");
             sb.Append("- 단위는 mm. 답은 한국어로 짧게: 무엇을 바꿨는지, 계산된 주요 치수(통 폭, 하부장·상부장 높이 등), 확인이 필요한 점.\n");
+            sb.Append("- 답은 채팅 말풍선에 그대로 보인다. 마크다운 기호(**, #, 표)를 쓰지 말고 짧은 문장과 '- ' 목록만 쓴다. 재단표 전체는 패널의 [재단표] 버튼으로 볼 수 있다고 안내한다.\n");
             sb.Append("- 도면에 반영된 변경은 패널의 [되돌리기] 버튼으로 취소할 수 있다고 필요할 때 알려준다.\n\n");
             sb.Append("## 이 사무소의 작도 규칙 (엔진이 자동 적용)\n");
             sb.Append($"- 몸통 판 두께 {Num(R.N("material.panel_t"))}T, 도어 두께 {Num(R.N("door.thickness"))}T\n");
@@ -81,7 +82,7 @@ namespace AiCad.Ai
                         OnEvent?.Invoke("tool", Describe(call));
                         string result = Tools.Execute(call, out bool changed);
                         anyChange |= changed;
-                        if (result.Contains("\"ok\":false")) OnEvent?.Invoke("tool", "  ↳ 반영 안 됨: " + FirstError(result));
+                        if (result.Contains("\"ok\":false")) OnEvent?.Invoke("tool", "   ↳ 반영 안 됨: " + FirstError(result));
                         History.Add(ChatMessage.ToolResult(call, result));
                     }
                 }
@@ -121,23 +122,43 @@ namespace AiCad.Ai
             return "";
         }
 
+        /// <summary>입력 항목 이름을 한글 설명으로 (shelves_per_section → 이동선반 개수)</summary>
+        private static string LabelOf(string key)
+        {
+            foreach (var ft in FurnitureTypes.All.Values)
+                if (ft.Params.TryGetValue(key, out Param p))
+                    return p.Label;
+            return key == "id" ? "이름" : key;
+        }
+
+        private static string ValueText(object v)
+        {
+            if (v == null) return "없앰";
+            if (v is double d) return d.ToString("#,##0.###", CultureInfo.InvariantCulture);
+            if (v is string s) return s;
+            return MiniJson.Serialize(v);
+        }
+
         public static string Describe(ToolCall c)
         {
             string id = c.Args.TryGetValue("id", out object v) ? Convert.ToString(v, CultureInfo.InvariantCulture) : "";
             switch (c.Name)
             {
-                case "list_furniture": return "· 가구 목록 확인";
+                case "list_furniture": return "› 가구 목록 확인";
                 case "update_furniture":
                     string ch = c.Args.TryGetValue("changes", out object co) && co is Dictionary<string, object> cd
-                        ? string.Join(", ", cd.Select(kv => $"{kv.Key}={MiniJson.Serialize(kv.Value)}")) : "";
-                    return $"· 수정: {id} ({ch})";
-                case "remove_furniture": return $"· 삭제: {id}";
-                case "get_cutlist": return "· 재단표 확인" + (id.Length > 0 ? $": {id}" : "");
-                case "get_selection": return "· 선택한 가구 확인";
+                        ? string.Join(", ", cd.Select(kv => $"{LabelOf(kv.Key)} → {ValueText(kv.Value)}")) : "";
+                    return $"› {id} 수정: {ch}";
+                case "remove_furniture": return $"› {id} 삭제";
+                case "get_cutlist": return "› 재단표 확인" + (id.Length > 0 ? $": {id}" : "");
+                case "get_selection": return "› 도면에서 선택한 가구 확인";
             }
             if (c.Name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.TryGetValue(c.Name.Substring(4), out IFurnitureType ft))
-                return $"· {ft.Label} 추가: {id}";
-            return "· " + c.Name;
+            {
+                string size = c.Args.TryGetValue("wall_w", out object w) ? $" (폭 {ValueText(w)}" + (c.Args.TryGetValue("cabinets", out object n) ? $", {ValueText(n)}통)" : ")") : "";
+                return $"› {ft.Label} 추가: {id}{size}";
+            }
+            return "› " + c.Name;
         }
     }
 }

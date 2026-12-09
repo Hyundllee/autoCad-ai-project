@@ -23,7 +23,7 @@ namespace AiCad
             dm.DocumentActivated += (s, e) => Commands.Panel?.Bind(AiSession.For(e.Document));
             dm.DocumentToBeDestroyed += (s, e) => AiSession.Forget(e.Document);
             var ed = dm.MdiActiveDocument?.Editor;
-            ed?.WriteMessage($"\n[AI CAD] 플러그인 {Commands.Version} 로드됨 — AICHAT: AI 채팅 패널, AIIMPORT: 가구 목록 불러오기, AICUTLIST: 재단표 저장, AIINFO: 정보");
+            ed?.WriteMessage($"\n[MOA CAD] 플러그인 {Commands.Version} 로드됨 — AICHAT: MOA CAD AI 도우미 열기, AIIMPORT: 가구 목록 불러오기, AICUTLIST: 재단표 저장, AIINFO: 정보");
         }
 
         public void Terminate() { }
@@ -43,10 +43,10 @@ namespace AiCad
             var doc = AcApp.DocumentManager.MdiActiveDocument;
             if (palette == null)
             {
-                palette = new PaletteSet("AI CAD 어시스턴트", new Guid("3B1F6C52-8E0A-4C4B-9D61-2C5E7A9F4D10"))
+                palette = new PaletteSet(Theme.Brand, new Guid("3B1F6C52-8E0A-4C4B-9D61-2C5E7A9F4D10"))
                 {
                     Style = PaletteSetStyles.ShowCloseButton | PaletteSetStyles.ShowAutoHideButton | PaletteSetStyles.ShowPropertiesMenu,
-                    MinimumSize = new System.Drawing.Size(300, 420),
+                    MinimumSize = new System.Drawing.Size(340, 480),
                 };
                 Panel = new ChatPanel();
                 palette.Add("채팅", Panel);
@@ -60,7 +60,7 @@ namespace AiCad
             if (palette.Visible)
             {
                 try { Panel.Bind(AiSession.For(doc)); }
-                catch (System.Exception ex) { doc?.Editor.WriteMessage($"\n[AI CAD] 패널을 준비하지 못했습니다: {ex.Message}"); }
+                catch (System.Exception ex) { doc?.Editor.WriteMessage($"\n[MOA CAD] 패널을 준비하지 못했습니다: {ex.Message}"); }
             }
         }
 
@@ -71,23 +71,23 @@ namespace AiCad
             var doc = AcApp.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             var ed = doc.Editor;
-            var opt = new PromptOpenFileOptions("\n가구 목록 JSON 선택") { Filter = "가구 목록 (*.json)|*.json", DialogCaption = "AI CAD — 가구 목록 불러오기" };
+            var opt = new PromptOpenFileOptions("\n가구 목록 JSON 선택") { Filter = "가구 목록 (*.json)|*.json", DialogCaption = "MOA CAD — 가구 목록 불러오기" };
             var r = ed.GetFileNameForOpen(opt);
             if (r.Status != PromptStatus.OK) return;
             try
             {
                 var p = Project.FromJson(File.ReadAllText(r.StringResult, Encoding.UTF8));
-                if (p.Furniture.Count == 0) { ed.WriteMessage("\n[AI CAD] 가구 목록이 비어 있습니다. (도면 JSON이 아니라 engine/projects 의 가구 목록 파일을 고르세요)"); return; }
+                if (p.Furniture.Count == 0) { ed.WriteMessage("\n[MOA CAD] 가구 목록이 비어 있습니다. (도면 JSON이 아니라 engine/projects 의 가구 목록 파일을 고르세요)"); return; }
                 var s = AiSession.For(doc);
                 var br = p.Build(s.Tools.Rules);
                 s.SnapshotForUndo();
                 s.Apply(p, br);
                 s.Tools.Project = p;
-                ed.WriteMessage($"\n[AI CAD] 가구 {p.Furniture.Count}개를 불러와 그렸습니다. AICHAT으로 AI에게 수정을 요청할 수 있습니다.");
+                ed.WriteMessage($"\n[MOA CAD] 가구 {p.Furniture.Count}개를 불러와 그렸습니다. AICHAT으로 AI에게 수정을 요청할 수 있습니다.");
                 Panel?.Bind(s);
             }
-            catch (SpecError ex) { ed.WriteMessage("\n[AI CAD] " + ex.Message); }
-            catch (System.Exception ex) when (ex is FormatException || ex is IOException) { ed.WriteMessage("\n[AI CAD] 파일을 읽지 못했습니다: " + ex.Message); }
+            catch (SpecError ex) { ed.WriteMessage("\n[MOA CAD] " + ex.Message); }
+            catch (System.Exception ex) when (ex is FormatException || ex is IOException) { ed.WriteMessage("\n[MOA CAD] 파일을 읽지 못했습니다: " + ex.Message); }
         }
 
         /// <summary>현재 도면 가구들의 재단표를 CSV(엑셀)와 MD로 저장한다.</summary>
@@ -98,9 +98,9 @@ namespace AiCad
             if (doc == null) return;
             var ed = doc.Editor;
             var p = ProjectStore.Load(doc.Database);
-            if (p == null || p.Furniture.Count == 0) { ed.WriteMessage("\n[AI CAD] 이 도면에 AI 가구가 없습니다."); return; }
+            if (p == null || p.Furniture.Count == 0) { ed.WriteMessage("\n[MOA CAD] 이 도면에 AI 가구가 없습니다."); return; }
             string baseName = string.IsNullOrEmpty(p.Name) ? "재단표" : p.Name;
-            var opt = new PromptSaveFileOptions("\n재단표 저장 위치") { Filter = "CSV (엑셀) (*.csv)|*.csv", DialogCaption = "AI CAD — 재단표 저장", InitialFileName = baseName + "_재단표.csv" };
+            var opt = new PromptSaveFileOptions("\n재단표 저장 위치") { Filter = "CSV (엑셀) (*.csv)|*.csv", DialogCaption = "MOA CAD — 재단표 저장", InitialFileName = baseName + "_재단표.csv" };
             string dwgDir = Path.GetDirectoryName(doc.Name);
             if (!string.IsNullOrEmpty(dwgDir) && Directory.Exists(dwgDir)) opt.InitialDirectory = dwgDir;
             var r = ed.GetFileNameForSave(opt);
@@ -111,10 +111,10 @@ namespace AiCad
                 File.WriteAllText(r.StringResult, Parts.ToCsv(br.Parts), new UTF8Encoding(true));
                 string md = Path.ChangeExtension(r.StringResult, ".md");
                 File.WriteAllText(md, Parts.ToMarkdown(br.Parts, "재단표 — " + baseName), new UTF8Encoding(false));
-                ed.WriteMessage($"\n[AI CAD] 재단표 저장: {r.StringResult}\n  (같은 이름의 .md 파일도 저장했습니다)");
+                ed.WriteMessage($"\n[MOA CAD] 재단표 저장: {r.StringResult}\n  (같은 이름의 .md 파일도 저장했습니다)");
             }
-            catch (SpecError ex) { ed.WriteMessage("\n[AI CAD] " + ex.Message); }
-            catch (IOException ex) { ed.WriteMessage("\n[AI CAD] 저장하지 못했습니다 (파일이 엑셀에서 열려 있나요?): " + ex.Message); }
+            catch (SpecError ex) { ed.WriteMessage("\n[MOA CAD] " + ex.Message); }
+            catch (IOException ex) { ed.WriteMessage("\n[MOA CAD] 저장하지 못했습니다 (파일이 엑셀에서 열려 있나요?): " + ex.Message); }
         }
 
         /// <summary>엔진이 만든 도면 JSON을 골라서 그린다. 이전에 그린 AI 객체는 지우고 새로 그린다.</summary>
@@ -127,8 +127,8 @@ namespace AiCad
 
             var opt = new PromptOpenFileOptions("\n도면 JSON 파일 선택")
             {
-                Filter = "AI CAD 도면 (*.json)|*.json",
-                DialogCaption = "AI CAD — 도면 JSON 선택",
+                Filter = "MOA CAD 도면 데이터 (*.json)|*.json",
+                DialogCaption = "MOA CAD — 도면 JSON 선택",
             };
             string last = Settings.LastJson;
             if (!string.IsNullOrEmpty(last) && File.Exists(last))
@@ -150,7 +150,7 @@ namespace AiCad
             string last = Settings.LastJson;
             if (string.IsNullOrEmpty(last) || !File.Exists(last))
             {
-                ed.WriteMessage("\n[AI CAD] 다시 그릴 파일이 없습니다. 먼저 AIDRAW로 파일을 선택하세요.");
+                ed.WriteMessage("\n[MOA CAD] 다시 그릴 파일이 없습니다. 먼저 AIDRAW로 파일을 선택하세요.");
                 return;
             }
             DrawFile(last);
@@ -167,7 +167,7 @@ namespace AiCad
             {
                 int n = new Drawer(doc.Database, tr).EraseManaged(out int skipped);
                 tr.Commit();
-                doc.Editor.WriteMessage($"\n[AI CAD] AI 객체 {n}개를 지웠습니다." + (skipped > 0 ? $" (잠긴 레이어 등으로 {skipped}개는 남김)" : ""));
+                doc.Editor.WriteMessage($"\n[MOA CAD] AI 객체 {n}개를 지웠습니다." + (skipped > 0 ? $" (잠긴 레이어 등으로 {skipped}개는 남김)" : ""));
             }
         }
 
@@ -177,7 +177,7 @@ namespace AiCad
             var ed = AcApp.DocumentManager.MdiActiveDocument?.Editor;
             if (ed == null) return;
             var p = ProjectStore.Load(AcApp.DocumentManager.MdiActiveDocument.Database);
-            ed.WriteMessage($"\n[AI CAD] 플러그인 {Version} / .NET {Environment.Version}" +
+            ed.WriteMessage($"\n[MOA CAD] 플러그인 {Version} / .NET {Environment.Version}" +
                             $"\n  AI: {(AiSettings.Provider == AiSettings.OpenAI ? "OpenAI" : "Claude")} (API 키 {(AiSettings.HasKey(AiSettings.Provider) ? "있음" : "없음")})" +
                             $"\n  이 도면의 AI 가구: {(p == null ? 0 : p.Furniture.Count)}개" +
                             $"\n  작도 규칙: {(File.Exists(Rules.UserRulesPath) ? Rules.UserRulesPath : "기본값 (DLL 내장)")}" +
@@ -195,7 +195,7 @@ namespace AiCad
             }
             catch (System.Exception ex) when (ex is FormatException || ex is IOException || ex is UnauthorizedAccessException)
             {
-                ed.WriteMessage($"\n[AI CAD] 파일을 읽지 못했습니다: {ex.Message}");
+                ed.WriteMessage($"\n[MOA CAD] 파일을 읽지 못했습니다: {ex.Message}");
                 return;
             }
 
@@ -212,12 +212,12 @@ namespace AiCad
             catch (Autodesk.AutoCAD.Runtime.Exception ex)
             {
                 // 트랜잭션이 커밋되지 않았으므로 도면은 그리기 전 상태 그대로다
-                ed.WriteMessage($"\n[AI CAD] 그리는 중 오류가 나서 아무것도 바꾸지 않았습니다: {ex.ErrorStatus} {ex.Message}");
+                ed.WriteMessage($"\n[MOA CAD] 그리는 중 오류가 나서 아무것도 바꾸지 않았습니다: {ex.ErrorStatus} {ex.Message}");
                 return;
             }
 
             Settings.LastJson = path;
-            ed.WriteMessage($"\n[AI CAD] '{data.Name}' 그리기 완료 — 새로 그림 {res.Created}개, 이전 AI 객체 지움 {res.Erased}개");
+            ed.WriteMessage($"\n[MOA CAD] '{data.Name}' 그리기 완료 — 새로 그림 {res.Created}개, 이전 AI 객체 지움 {res.Erased}개");
             if (res.Skipped > 0) ed.WriteMessage($"\n  ⚠ 잠긴 레이어 등으로 이전 객체 {res.Skipped}개를 지우지 못했습니다");
             foreach (var w in res.Warnings) ed.WriteMessage($"\n  ⚠ {w}");
             ed.WriteMessage("\n  되돌리려면 U (또는 Ctrl+Z) 한 번.");

@@ -63,7 +63,7 @@ namespace AiCad
             if (root == null) throw new FormatException("도면 JSON의 최상위가 { } 묶음이 아닙니다");
             string fmt = Str(root, "format", "");
             if (fmt != Format)
-                throw new FormatException($"AI CAD 도면 파일이 아닙니다 (format: '{fmt}'). 엔진의 build.py가 만든 .json 파일을 선택하세요");
+                throw new FormatException($"MOA CAD 도면 데이터 파일이 아닙니다 (format: '{fmt}'). 엔진의 build.py가 만든 .json 파일을 선택하세요");
 
             var d = new DrawingData
             {

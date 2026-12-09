@@ -1,4 +1,4 @@
-﻿# AI CAD Assistant — 플러그인 빌드 + 번들 만들기 (+ 선택: 설치)
+﻿# MOA CAD AI 도우미 — 플러그인 빌드 + 번들 만들기 (+ 선택: 설치)
 #
 #   powershell -ExecutionPolicy Bypass -File .\build-bundle.ps1            # 빌드 + 번들
 #   powershell -ExecutionPolicy Bypass -File .\build-bundle.ps1 -Install   # 빌드 + 번들 + 내 PC에 설치

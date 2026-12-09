@@ -15,7 +15,7 @@ namespace AiCad.Ui
 
         public SettingsForm()
         {
-            Text = "AI CAD 어시스턴트 — 설정";
+            Text = Theme.Brand + " — 설정";
             Font = new Font("Malgun Gothic", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;

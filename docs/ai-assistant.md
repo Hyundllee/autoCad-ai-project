@@ -1,4 +1,4 @@
-# AI 어시스턴트 구조 (3단계)
+# MOA CAD AI 도우미 구조 (3단계)
 
 오토캐드 오른쪽 패널에서 말로 요청하면, 사용자 본인의 AI(Claude 또는 OpenAI)가 요청을 해석하고
 플러그인 안의 **도면 엔진**이 규칙대로 계산해서 도면에 그린다.
@@ -67,7 +67,9 @@
 | `src/Ai/Assistant.cs` | 대화 진행 (AI ↔ 도구 반복, 최대 12번), 시스템 안내문 |
 | `src/AiSession.cs` | 도면별 상태: 가구 목록, 대화, 되돌리기 |
 | `src/ProjectStore.cs` | 가구 목록 DWG 저장·읽기 |
-| `src/Ui/ChatPanel.cs`, `SettingsForm.cs`, `SecretStore.cs` | 패널, 설정 창, API 키 암호화 |
+| `src/Ui/ChatPanel.cs`, `Controls.cs` | 패널 (말풍선, 환영 카드, 알약 버튼, 둥근 입력창) |
+| `src/Ui/CutlistForm.cs` | 재단표 표 창 (엑셀 저장·복사) |
+| `src/Ui/SettingsForm.cs`, `SecretStore.cs` | 설정 창, API 키 암호화 |
 
 ## 검증 (2026-12-09, 클라우드 작업 환경)
 

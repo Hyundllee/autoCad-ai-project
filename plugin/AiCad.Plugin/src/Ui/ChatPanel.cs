@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Threading;
 using System.Windows.Forms;
 using AiCad.Ai;
@@ -7,80 +9,109 @@ using AiCad.Engine;
 
 namespace AiCad.Ui
 {
-    /// <summary>오토캐드 오른쪽에 붙는 AI 채팅 패널 (WinForms — AutoCAD 2023~2027 공통)</summary>
+    /// <summary>오토캐드 오른쪽에 붙는 MOA CAD AI 도우미 패널 (WinForms — AutoCAD 2023~2027 공통)</summary>
     public sealed class ChatPanel : UserControl
     {
-        private static readonly Color Bg = Color.FromArgb(33, 40, 48);
-        private static readonly Color BgInput = Color.FromArgb(44, 52, 62);
-        private static readonly Color Fg = Color.FromArgb(230, 233, 237);
-        private static readonly Color CUser = Color.FromArgb(120, 190, 255);
-        private static readonly Color CTool = Color.FromArgb(150, 158, 168);
-        private static readonly Color CError = Color.FromArgb(255, 140, 110);
-        private static readonly Color CInfo = Color.FromArgb(140, 220, 160);
+        private readonly Label title = new Label();
+        private readonly StatusLine status = new StatusLine();
+        private readonly PillButton settingsBtn = new PillButton("⚙ 설정");
+        private readonly PillButton undoBtn = new PillButton("↶ 되돌리기");
+        private readonly PillButton cutlistBtn = new PillButton("▦ 재단표");
+        private readonly PillButton newBtn = new PillButton("＋ 새 대화");
+        private readonly ChatView chat = new ChatView();
+        private readonly FlowLayoutPanel quick = new FlowLayoutPanel();
+        private readonly InputBox input = new InputBox("요청을 입력하세요…");
+        private readonly PillButton send = new PillButton("보내기 ➤", true);
+        private readonly PillButton stop = new PillButton("■ 중지");
+        private readonly Label hint = new Label();
+        private readonly System.Windows.Forms.Timer typingTimer = new System.Windows.Forms.Timer { Interval = 400 };
 
-        private readonly Label status = new Label();
-        private readonly RichTextBox log = new RichTextBox();
-        private readonly TextBox input = new TextBox();
-        private readonly Button send = new Button();
-        private readonly Button undo = new Button();
-        private readonly Button stop = new Button();
         private AiSession session;
         private CancellationTokenSource cts;
+        private Bubble typing;
+        private int typingDots;
         private bool busy;
+
+        private static readonly KeyValuePair<string, string>[] Examples =
+        {
+            new KeyValuePair<string, string>("여닫이장 새로 그리기", "벽 사이 2928, 높이 2345, 깊이 375에 3통 여닫이장 그려줘"),
+            new KeyValuePair<string, string>("붙박이장 새로 그리기", "벽 사이 1840, 높이 2340, 깊이 580에 2통 4도어 붙박이장 그려줘. 오른쪽 통 아래에 서랍 넣어줘"),
+            new KeyValuePair<string, string>("선반 개수 바꾸기", "가구2 이동선반을 장마다 4개로 바꿔줘"),
+            new KeyValuePair<string, string>("지금 가구 설명", "지금 도면에 있는 가구들을 간단히 설명해줘"),
+        };
+
+        private static readonly KeyValuePair<string, string>[] Quick =
+        {
+            new KeyValuePair<string, string>("가구 목록", "지금 도면의 가구 목록과 주요 치수를 알려줘"),
+            new KeyValuePair<string, string>("선택한 가구 수정", "도면에서 선택한 가구를 "),
+            new KeyValuePair<string, string>("깊이 입력", "가구1 몸통 깊이는 "),
+        };
 
         public ChatPanel()
         {
-            Font = new Font("Malgun Gothic", 9f);
-            BackColor = Bg;
-            ForeColor = Fg;
+            Font = Theme.Body;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            DoubleBuffered = true;
 
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(2), BackColor = Bg };
-            bar.Controls.Add(Btn("설정", (s, e) => OpenSettings()));
-            undo.Text = "되돌리기"; Style(undo); undo.Click += (s, e) => DoUndo(); bar.Controls.Add(undo);
-            bar.Controls.Add(Btn("재단표", (s, e) => Run("전체 재단표를 보여줘")));
-            bar.Controls.Add(Btn("새 대화", (s, e) => NewChat()));
+            // ---------- 위: 제목 · 상태 · 버튼 ----------
+            var header = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Theme.Bg, Padding = new Padding(12, 10, 12, 6) };
+            title.Text = Theme.Brand; title.Font = Theme.Title; title.ForeColor = Theme.Text; title.AutoSize = true; title.Location = new Point(12, 10);
+            settingsBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            settingsBtn.Click += (s, e) => OpenSettings();
+            status.Location = new Point(12, 38); status.Height = 20;
+            var actions = new FlowLayoutPanel { Location = new Point(12, 64), Height = 34, BackColor = Theme.Bg, WrapContents = false };
+            undoBtn.Click += (s, e) => DoUndo();
+            cutlistBtn.Click += (s, e) => ShowCutlist();
+            newBtn.Click += (s, e) => NewChat();
+            actions.Controls.AddRange(new Control[] { undoBtn, cutlistBtn, newBtn });
+            header.Controls.AddRange(new Control[] { title, settingsBtn, status, actions });
+            header.Resize += (s, e) =>
+            {
+                settingsBtn.Location = new Point(header.Width - settingsBtn.Width - 12, 8);
+                status.Width = header.Width - 24;
+                actions.Width = header.Width - 24;
+            };
+            var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
 
-            status.Dock = DockStyle.Fill; status.AutoSize = false; status.Height = 20; status.ForeColor = CTool;
-            status.TextAlign = ContentAlignment.MiddleLeft; status.Padding = new Padding(4, 0, 0, 0);
+            // ---------- 아래: 빠른 요청 · 입력창 ----------
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 150, BackColor = Theme.Bg, Padding = new Padding(10, 6, 10, 6) };
+            quick.Dock = DockStyle.Top; quick.Height = 34; quick.BackColor = Theme.Bg; quick.WrapContents = false; quick.AutoScroll = false;
+            foreach (var q in Quick)
+            {
+                var b = new PillButton(q.Key);
+                string prompt = q.Value;
+                b.Click += (s, e) => Prefill(prompt);
+                quick.Controls.Add(b);
+            }
+            input.Dock = DockStyle.Fill;
+            input.Box.KeyDown += OnInputKey;
+            var sendRow = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Theme.Bg };
+            hint.Text = "Enter 보내기 · Shift+Enter 줄바꿈"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
+            hint.AutoSize = true; hint.Location = new Point(2, 9);
+            send.Anchor = stop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            send.Click += (s, e) => Run(input.Box.Text);
+            stop.Click += (s, e) => cts?.Cancel();
+            stop.Visible = false;
+            sendRow.Controls.AddRange(new Control[] { hint, send, stop });
+            sendRow.Resize += (s, e) =>
+            {
+                send.Location = new Point(sendRow.Width - send.Width, 4);
+                stop.Location = new Point(sendRow.Width - stop.Width, 4);
+            };
+            var gap = new Panel { Dock = DockStyle.Top, Height = 4, BackColor = Theme.Bg };
+            footer.Controls.Add(input); footer.Controls.Add(gap); footer.Controls.Add(quick); footer.Controls.Add(sendRow);
+            var line2 = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Theme.Border };
 
-            log.Dock = DockStyle.Fill; log.ReadOnly = true; log.BackColor = Bg; log.ForeColor = Fg; log.BorderStyle = BorderStyle.None;
-            log.DetectUrls = true; log.WordWrap = true; log.ScrollBars = RichTextBoxScrollBars.Vertical;
+            chat.Dock = DockStyle.Fill;
+            Controls.Add(chat); Controls.Add(line); Controls.Add(header); Controls.Add(line2); Controls.Add(footer);
 
-            input.Dock = DockStyle.Fill; input.Multiline = true; input.Height = 64; input.BackColor = BgInput; input.ForeColor = Fg;
-            input.BorderStyle = BorderStyle.FixedSingle; input.ScrollBars = ScrollBars.Vertical;
-            input.KeyDown += OnInputKey;
-
-            send.Text = "보내기"; Style(send); send.Dock = DockStyle.Fill; send.Click += (s, e) => Run(input.Text);
-            stop.Text = "중지"; Style(stop); stop.Dock = DockStyle.Fill; stop.Visible = false; stop.Click += (s, e) => cts?.Cancel();
-            var buttons = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Bg };
-            buttons.Controls.Add(send, 0, 0); buttons.Controls.Add(stop, 0, 1);
-
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Height = 70, BackColor = Bg };
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
-            bottom.Controls.Add(input, 0, 0); bottom.Controls.Add(buttons, 1, 0);
-
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Bg };
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
-            root.Controls.Add(bar, 0, 0); root.Controls.Add(status, 0, 1); root.Controls.Add(log, 0, 2); root.Controls.Add(bottom, 0, 3);
-            Controls.Add(root);
-        }
-
-        private Button Btn(string text, EventHandler onClick)
-        {
-            var b = new Button { Text = text };
-            Style(b);
-            b.Click += onClick;
-            return b;
-        }
-
-        private static void Style(Button b)
-        {
-            b.FlatStyle = FlatStyle.Flat; b.BackColor = BgInput; b.ForeColor = Fg; b.AutoSize = true;
-            b.FlatAppearance.BorderColor = Color.FromArgb(70, 80, 92); b.Margin = new Padding(2); b.UseVisualStyleBackColor = false;
+            typingTimer.Tick += (s, e) =>
+            {
+                if (typing == null) return;
+                typingDots = (typingDots + 1) % 4;
+                typing.SetBody("생각 중" + new string('·', typingDots + 1));
+            };
         }
 
         // ---------------- 문서 연결 ----------------
@@ -89,51 +120,57 @@ namespace AiCad.Ui
         {
             if (busy) return;
             session = s;
-            log.Clear();
+            chat.ClearAll();
             if (s == null) { UpdateStatus(); return; }
-            if (s.Transcript.Count == 0)
-            {
-                int n = s.Tools.Project.Furniture.Count;
-                Note("info", n == 0
-                    ? "안녕하세요! 가구 도면을 말로 요청해 보세요.\n예: \"벽 사이 2928, 높이 2345, 깊이 375에 3통 여닫이장 그려줘\"\n기존 가구 목록(JSON)이 있으면 AIIMPORT로 불러올 수 있어요."
-                    : $"이 도면에 AI 가구 {n}개가 있어요. 무엇을 바꿀까요?");
-            }
-            else foreach (var kv in s.Transcript) Write(kv.Key, kv.Value);
+            if (s.Transcript.Count == 0) ShowWelcome();
+            else foreach (var kv in s.Transcript) chat.Add(new Bubble(kv.Key, kv.Value));
             UpdateStatus();
+        }
+
+        private void ShowWelcome()
+        {
+            int n = session?.Tools.Project.Furniture.Count ?? 0;
+            string text = n == 0
+                ? "가구 도면을 말로 요청해 보세요. 치수 계산과 작도 규칙은 도우미가 알아서 맞춰요.\n아래 예시를 누르면 입력창에 채워져요. 기존 가구 목록 파일은 명령줄의 AIIMPORT로 불러올 수 있어요."
+                : $"이 도면에 AI 가구 {n}개가 있어요. 무엇을 바꿀까요? 도면에서 가구를 선택한 뒤 \"이거\"라고 말해도 돼요.";
+            chat.Add(new WelcomeCard("안녕하세요! " + Theme.Brand + "예요.", text, Examples, Prefill));
         }
 
         private void UpdateStatus()
         {
             string p = AiSettings.Provider;
-            var prov = session?.Assistant.Provider;
-            string model = prov?.Model ?? "";
             bool hasKey = AiSettings.HasKey(p);
-            status.Text = (p == AiSettings.OpenAI ? "OpenAI" : "Claude") + (model.Length > 0 ? " · " + model : "") +
-                          (hasKey ? "" : "  ⚠ API 키 없음 — [설정]") +
-                          (session != null ? $"  · 가구 {session.Tools.Project.Furniture.Count}개" : "  · 열린 도면 없음");
-            status.ForeColor = hasKey ? CTool : CError;
-            undo.Enabled = session != null && session.UndoStack.Count > 0 && !busy;
+            string model = session?.Assistant.Provider?.Model ?? "";
+            string ai = (p == AiSettings.OpenAI ? "OpenAI" : "Claude") + (model.Length > 0 ? " · " + model : "");
+            if (!hasKey) status.Set(Theme.Warn, ai + " · API 키 없음 — [⚙ 설정]에서 입력");
+            else if (session == null) status.Set(Theme.Muted, ai + " · 열린 도면 없음");
+            else if (busy) status.Set(Theme.Accent, ai + " · 작업 중…");
+            else status.Set(Theme.Ok, $"{ai} · 가구 {session.Tools.Project.Furniture.Count}개");
+            undoBtn.Enabled = session != null && session.UndoStack.Count > 0 && !busy;
+            cutlistBtn.Enabled = newBtn.Enabled = session != null && !busy;
         }
 
         // ---------------- 표시 ----------------
         private void Note(string kind, string text)
         {
-            session?.Transcript.Add(new System.Collections.Generic.KeyValuePair<string, string>(kind, text));
-            Write(kind, text);
+            if (InvokeRequired) { BeginInvoke((Action)(() => Note(kind, text))); return; }
+            session?.Transcript.Add(new KeyValuePair<string, string>(kind, text));
+            var b = new Bubble(kind, text);
+            if (typing != null)
+            {
+                chat.RemoveItem(typing);
+                chat.Add(b);
+                typing = new Bubble("typing", "생각 중·");
+                chat.Add(typing);
+            }
+            else chat.Add(b);
         }
 
-        private void Write(string kind, string text)
+        private void Prefill(string text)
         {
-            if (InvokeRequired) { BeginInvoke((Action)(() => Write(kind, text))); return; }
-            Color c = kind == "user" ? CUser : kind == "tool" ? CTool : kind == "error" ? CError : kind == "info" ? CInfo : Fg;
-            string prefix = kind == "user" ? "나 ▸ " : kind == "assistant" ? "AI ▸ " : "";
-            log.SelectionStart = log.TextLength;
-            log.SelectionLength = 0;
-            log.SelectionColor = c;
-            log.SelectionFont = new Font(Font, kind == "user" ? FontStyle.Bold : FontStyle.Regular);
-            log.AppendText(prefix + text.Replace("\r\n", "\n") + (kind == "tool" ? "\n" : "\n\n"));
-            log.SelectionColor = Fg;
-            log.ScrollToCaret();
+            input.Box.Text = text;
+            input.Box.Focus();
+            input.Box.SelectionStart = input.Box.TextLength;
         }
 
         // ---------------- 동작 ----------------
@@ -142,26 +179,43 @@ namespace AiCad.Ui
             if (e.KeyCode == Keys.Enter && !e.Shift)   // Enter = 보내기, Shift+Enter = 줄바꿈
             {
                 e.SuppressKeyPress = true;
-                Run(input.Text);
+                Run(input.Box.Text);
             }
         }
 
         private void SetBusy(bool b)
         {
             busy = b;
-            input.Enabled = !b; send.Visible = !b; stop.Visible = b;
+            input.Box.ReadOnly = b;
+            send.Visible = !b; stop.Visible = b;
+            if (b)
+            {
+                typing = new Bubble("typing", "생각 중·");
+                chat.Add(typing);
+                typingTimer.Start();
+            }
+            else
+            {
+                typingTimer.Stop();
+                if (typing != null) { chat.RemoveItem(typing); typing = null; chat.ScrollToEnd(); }
+            }
             UpdateStatus();
-            if (b) status.Text = "생각 중…  (중지하려면 [중지])";
         }
 
         private async void Run(string text)
         {
             text = (text ?? "").Trim();
             if (busy || text.Length == 0) return;
-            if (session == null) { Write("error", "열린 도면이 없습니다. 도면을 연 뒤 다시 시도하세요."); return; }
-            if (!AiSettings.HasKey(AiSettings.Provider)) { Write("error", "API 키가 없습니다. [설정]에서 AI와 API 키를 넣어 주세요."); OpenSettings(); return; }
+            if (session == null) { chat.Add(new Bubble("error", "열린 도면이 없습니다. 도면을 연 뒤 다시 시도하세요.")); return; }
+            if (!AiSettings.HasKey(AiSettings.Provider))
+            {
+                chat.Add(new Bubble("error", "API 키가 없습니다. [⚙ 설정]에서 사용할 AI와 API 키를 넣어 주세요."));
+                OpenSettings();
+                return;
+            }
 
-            input.Clear();
+            input.Box.Clear();
+            if (session.Transcript.Count == 0) chat.ClearAll();   // 첫 질문이면 환영 카드 치우기
             Note("user", text);
             session.RefreshFromDwg();
             string before = session.Tools.Project.ToJson(false);
@@ -170,20 +224,19 @@ namespace AiCad.Ui
             SetBusy(true);
             try
             {
-                bool changed = await session.Assistant.RunAsync(text, cts.Token);
-                if (changed) session.UndoStack.Push(before);
+                await session.Assistant.RunAsync(text, cts.Token);
             }
-            catch (OperationCanceledException) { Note("error", "중지했습니다."); }
+            catch (OperationCanceledException) { Note("info", "중지했습니다."); }
             catch (AiError ex) { Note("error", ex.Message); }
             catch (SpecError ex) { Note("error", ex.Message); }
             catch (Exception ex) { Note("error", "예상하지 못한 오류: " + ex.Message); }
             finally
             {
-                if (session.Tools.Project.ToJson(false) != before && (session.UndoStack.Count == 0 || session.UndoStack.Peek() != before))
-                    session.UndoStack.Push(before);   // 중간에 오류가 나도 이미 바뀐 도면은 되돌릴 수 있게
+                // 요청 하나로 바뀐 내용은 [되돌리기] 한 번으로 취소 (중간에 오류가 나도 이미 바뀐 부분 포함)
+                if (session.Tools.Project.ToJson(false) != before) session.UndoStack.Push(before);
                 cts.Dispose(); cts = null;
                 SetBusy(false);
-                input.Focus();
+                input.Box.Focus();
             }
         }
 
@@ -192,8 +245,7 @@ namespace AiCad.Ui
             if (session == null || busy) return;
             try
             {
-                if (session.Undo()) Note("info", "AI의 마지막 변경을 되돌렸습니다.");
-                else Note("info", "되돌릴 변경이 없습니다.");
+                Note("info", session.Undo() ? "↶ 마지막 변경을 되돌렸어요." : "되돌릴 변경이 없어요.");
             }
             catch (Exception ex) { Note("error", "되돌리기 실패: " + ex.Message); }
             UpdateStatus();
@@ -207,6 +259,20 @@ namespace AiCad.Ui
             Bind(session);
         }
 
+        private void ShowCutlist()
+        {
+            if (session == null || busy) return;
+            session.RefreshFromDwg();
+            if (session.Tools.Project.Furniture.Count == 0) { Note("info", "아직 도면에 AI 가구가 없어요."); return; }
+            try
+            {
+                var br = session.Tools.Project.Build(session.Tools.Rules);
+                using (var f = new CutlistForm(br.Parts, session.Tools.Project.Name, session.Doc.Name))
+                    f.ShowDialog(this);
+            }
+            catch (SpecError ex) { Note("error", ex.Message); }
+        }
+
         private void OpenSettings()
         {
             using (var f = new SettingsForm())
@@ -214,6 +280,28 @@ namespace AiCad.Ui
                 if (f.ShowDialog(this) == DialogResult.OK) session?.RefreshProvider();
             }
             UpdateStatus();
+        }
+
+        /// <summary>상태 줄: 색 점 + 글</summary>
+        private sealed class StatusLine : Control
+        {
+            private Color dot = Theme.Muted;
+
+            public StatusLine()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                BackColor = Theme.Bg; ForeColor = Theme.Muted; Font = Theme.Small;
+            }
+
+            public void Set(Color c, string text) { dot = c; Text = text; Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(dot)) e.Graphics.FillEllipse(b, 0, Height / 2 - 4, 8, 8);
+                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(14, 0, Width - 14, Height), ForeColor,
+                                      TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
         }
     }
 }
