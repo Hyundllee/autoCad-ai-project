@@ -24,16 +24,16 @@
   </PropertyGroup>
 
   <!-- AutoCAD .NET API (Autodesk 공식 NuGet). 실행 시에는 AutoCAD가 가진 DLL을 쓰므로 복사하지 않는다.
-       버전은 정확히 고정한다. 범위로 두면 25.0.1처럼 의존성이 깨진 버전이 골라질 수 있다.
-       (25.0.1 → AutoCAD.NET.Core 25.0.0-V058을 찾아서 복원 실패) -->
+       버전은 정확히 고정한다. 범위로 두면 비공개 25.0.0(깨진 의존성 25.0.0-V058)이 골라질 수 있다.
+       주의: 25.0.2 / 25.1.1은 2025·2026의 .NET 10 업데이트용이라 net8에 쓸 수 없다. net8에는 25.0.1 (Core 25.0.0). -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <!-- 2023 API로 빌드하면 2023·2024 둘 다 로드된다 -->
     <PackageReference Include="AutoCAD.NET" Version="[24.2.0]" ExcludeAssets="runtime" PrivateAssets="all" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
-    <!-- 2025 API(25.0.x)로 빌드하면 2025·2026 둘 다 로드된다. 25.1.x(2026 API)로 빌드하면 2025에서 안 열릴 수 있다 -->
-    <PackageReference Include="AutoCAD.NET" Version="[25.0.2]" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- 2025 API(.NET 8, 25.0.1)로 빌드하면 2025·2026 둘 다 로드된다 (.NET 10 업데이트를 받은 2025·2026에서도 .NET 8 DLL은 열린다) -->
+    <PackageReference Include="AutoCAD.NET" Version="[25.0.1]" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <PackageReference Include="AutoCAD.NET" Version="[26.0.0]" ExcludeAssets="runtime" PrivateAssets="all" />
