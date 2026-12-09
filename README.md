@@ -10,8 +10,8 @@
 | 폴더 | 내용 | 단계 |
 |---|---|---|
 | `engine/` | 도면 엔진 (Python). 가구 사양 검사 → 선·치수·문자 계산 → SCR / DXF / JSON / 재단표 | 0~1단계 ✅ |
-| `plugin/` | 오토캐드 플러그인 (C# .NET, AutoCAD 2023~2027). JSON을 읽어 도면에 그리기 | 2단계 🔧 |
-| `panel/` | 오토캐드 안 채팅 패널 (WebView2 + HTML/JS) | 3단계 |
+| `plugin/` | 오토캐드 플러그인 (C#, AutoCAD 2023~2027): AI 채팅 패널, Claude·OpenAI 연결, 도면 엔진(C#) | 2단계 ✅ · 3단계 🔧 |
+| `panel/` | (예정) 웹 기술 채팅 화면 — 3단계는 플러그인 안 WinForms 패널로 구현 | - |
 | `server/` | 엔진 API, 로그인, 구독 결제 | 4단계 |
 | `docs/` | 프로세스, 작도 규칙 문서 | - |
 
@@ -33,7 +33,8 @@ python tests/test_engine.py     # 자동 검사
 
 ## 오토캐드에서 보기
 
-- **플러그인 (2단계)**: `AIDRAW` → `engine\out\wardrobe_master.json` 선택. 설치 방법: [plugin/README.md](plugin/README.md)
+- **AI 채팅 (3단계)**: `AICHAT` → [설정]에서 AI·API 키 → 말로 요청. 사용법: [plugin/README.md](plugin/README.md)
+- **플러그인 직접 그리기 (2단계)**: `AIDRAW` → `engine\out\wardrobe_master.json`
 - **스크립트 (이전 방식)**: `out/wardrobe_master.scr` + `UPD`
 
-문서: [도면 JSON 형식](docs/drawing-json.md) · [입력 형식](docs/input-format.md) · [재단표](docs/cutlist.md)
+문서: [AI 어시스턴트 구조](docs/ai-assistant.md) · [도면 JSON 형식](docs/drawing-json.md) · [입력 형식](docs/input-format.md) · [재단표](docs/cutlist.md)

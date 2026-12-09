@@ -1,5 +1,34 @@
 # 변경 기록
 
+## 2026-12-09 — 3단계 코드 완료: AI 채팅 패널 (Claude + OpenAI)
+
+**한 일**
+- **도면 엔진을 C#으로 이전** (`plugin/AiCad.Plugin/src/Engine`) — 사용자 PC에 Python 불필요
+  - 작도 규칙(`rules.json`)은 DLL에 내장, `%APPDATA%\AiCadAssistant\rules.json`이 있으면 그것을 우선
+  - 입력 검사·기본값·한글 오류, 붙박이장·여닫이장, 재단표 전부 이전
+- **AI 연결 두 가지**: Claude(Messages API), OpenAI(Responses API — 최신 모델 도구 호출용). 설정에서 선택, 모델 이름 변경 가능
+- **AI 도구 7개**: 가구 목록, 붙박이장·여닫이장 추가, 수정, 삭제, 재단표, 선택한 가구 확인
+  - 복사본에 적용 → 검사·계산 통과 시에만 도면·목록 반영 (잘못된 값은 한글 오류를 AI에게 돌려줌)
+- **채팅 패널** (`AICHAT`): 오른쪽 도킹, Enter 보내기, [설정]·[되돌리기]·[재단표]·[새 대화]·[중지]
+- **API 키 암호화 저장** (Windows DPAPI)
+- **가구 목록을 DWG 안에 저장** → 다시 열어도 이어서 수정, AutoCAD `U`와도 연동
+- AI 객체마다 소유 가구 id 표시 → 도면에서 선택한 가구를 AI가 알아봄 ("이거 고쳐줘")
+- 새 명령: `AICHAT`, `AIIMPORT`(가구 목록 불러오기), `AICUTLIST`(재단표 CSV·MD 저장)
+- 검사 도구 저장소에 추가: `plugin/tests/run-checks.sh`
+- 문서: [docs/ai-assistant.md](docs/ai-assistant.md)
+
+**검증 (클라우드 작업 환경)**
+- C# 엔진 = Python 엔진: 샘플 + 무작위 사양 25개 + 잘못된 입력 5종 전부 일치
+- AI 연결: Claude·OpenAI 가짜 서버로 요청 형식·도구 호출 흐름·오류 안내 확인 (문제 0건)
+- 플러그인 전체 .NET Framework 4.x 기준 컴파일 경고 0
+
+**PC에서 확인할 것**
+- `build-bundle.ps1` 다시 실행 → `NETLOAD`(R26) → `AICHAT` → [설정]에서 API 키 → 대화
+- `AIIMPORT`로 sample.json 불러와서 "가구2 선반 4개로" 같은 수정 요청
+
+**다음 (4단계)**
+- 서버: 회원·구독 결제·라이선스, ChatGPT 로그인 연동 검토
+
 ## 2026-12-09 — 2단계 PC 확인: AutoCAD 2027에서 동작
 
 - .NET 10 SDK로 PC 빌드 성공 (2023·2024 / 2025·2026 / 2027용 DLL 세 개)

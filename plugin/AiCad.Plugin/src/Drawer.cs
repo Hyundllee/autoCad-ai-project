@@ -90,24 +90,24 @@ namespace AiCad
             textStyleId = EnsureTextStyle();
             dimStyleId = EnsureDimStyle();
 
-            foreach (var r in d.Rects) Add(Rect(r.X0, r.Y0, r.X1, r.Y1), r.Layer);
+            foreach (var r in d.Rects) Add(Rect(r.X0, r.Y0, r.X1, r.Y1), r.Layer, r.Owner);
             foreach (var p in d.Plines)
             {
                 var pl = new Polyline();
                 for (int i = 0; i < p.Pts.Count; i++) pl.AddVertexAt(i, new Point2d(p.Pts[i].X, p.Pts[i].Y), 0, 0, 0);
                 pl.Closed = p.Closed;
-                Add(pl, p.Layer);
+                Add(pl, p.Layer, p.Owner);
             }
             foreach (var l in d.Lines)
             {
                 var ln = new Line(P3(l.P), P3(l.Q));
-                Add(ln, l.Layer);
+                Add(ln, l.Layer, l.Owner);
                 if (hidden.Contains(l.Layer)) ln.LinetypeScale = st.HiddenLtScale;
             }
             foreach (var a in d.Arcs)
             {
                 var arc = new Arc(P3(a.C), a.R, Rad(a.A1), Rad(a.A2));
-                Add(arc, a.Layer);
+                Add(arc, a.Layer, a.Owner);
                 if (hidden.Contains(a.Layer)) arc.LinetypeScale = st.HiddenLtScale;
             }
             foreach (var h in d.Hatches) AddHatch(h);
@@ -116,7 +116,7 @@ namespace AiCad
                 bool vertical = Math.Abs(dm.P.X - dm.Q.X) < 1e-9;
                 var dim = new RotatedDimension(vertical ? Math.PI / 2 : 0, P3(dm.P), P3(dm.Q), P3(dm.Loc),
                                                dm.Text ?? "", dimStyleId);
-                Add(dim, dm.Layer);
+                Add(dim, dm.Layer, dm.Owner);
             }
             foreach (var t in d.Texts)
             {
@@ -128,10 +128,21 @@ namespace AiCad
                 tx.Justify = AttachmentPoint.MiddleCenter;
                 tx.Position = P3(t.At);
                 tx.AlignmentPoint = P3(t.At);
-                Add(tx, t.Layer);
+                Add(tx, t.Layer, t.Owner);
                 tx.AdjustAlignment(db);
             }
             return res;
+        }
+
+        /// <summary>AI 객체의 소유 가구 id (XData 두 번째 문자열). AI 객체가 아니면 null.</summary>
+        public static string OwnerOf(Entity ent)
+        {
+            using (var xd = ent.GetXDataForApplication(AppName))
+            {
+                if (xd == null) return null;
+                var vals = xd.AsArray();
+                return vals.Length >= 3 ? Convert.ToString(vals[2].Value) : "";
+            }
         }
 
         // ---------------- 도형 ----------------
@@ -149,7 +160,7 @@ namespace AiCad
             return pl;
         }
 
-        private void Add(Entity e, string layer)
+        private void Add(Entity e, string layer, string owner)
         {
             e.SetDatabaseDefaults(db);
             e.Layer = LayerOrDefault(layer);
@@ -157,14 +168,15 @@ namespace AiCad
             tr.AddNewlyCreatedDBObject(e, true);
             e.XData = new ResultBuffer(
                 new TypedValue((int)DxfCode.ExtendedDataRegAppName, AppName),
-                new TypedValue((int)DxfCode.ExtendedDataAsciiString, tag));
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, tag),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, owner ?? ""));
             res.Created++;
         }
 
         private void AddHatch(HatchE h)
         {
             var hatch = new Hatch();
-            Add(hatch, h.Layer);
+            Add(hatch, h.Layer, h.Owner);
             hatch.ColorIndex = st.HatchColor;
             hatch.PatternScale = st.HatchScale;           // 패턴 지정 전에 축척을 넣어야 반영된다
             hatch.SetHatchPattern(HatchPatternType.PreDefined, st.HatchPattern);

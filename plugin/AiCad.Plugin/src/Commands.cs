@@ -1,8 +1,13 @@
 using System;
 using System.IO;
+using System.Text;
+using AiCad.Engine;
+using AiCad.Ui;
+using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
+using Autodesk.AutoCAD.Windows;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 
 [assembly: CommandClass(typeof(AiCad.Commands))]
@@ -14,8 +19,11 @@ namespace AiCad
     {
         public void Initialize()
         {
-            var ed = AcApp.DocumentManager.MdiActiveDocument?.Editor;
-            ed?.WriteMessage($"\n[AI CAD] 플러그인 {Commands.Version} 로드됨 — AIDRAW: 도면 그리기, AIREDRAW: 다시 그리기, AICLEAR: 지우기, AIINFO: 정보");
+            var dm = AcApp.DocumentManager;
+            dm.DocumentActivated += (s, e) => Commands.Panel?.Bind(AiSession.For(e.Document));
+            dm.DocumentToBeDestroyed += (s, e) => AiSession.Forget(e.Document);
+            var ed = dm.MdiActiveDocument?.Editor;
+            ed?.WriteMessage($"\n[AI CAD] 플러그인 {Commands.Version} 로드됨 — AICHAT: AI 채팅 패널, AIIMPORT: 가구 목록 불러오기, AICUTLIST: 재단표 저장, AIINFO: 정보");
         }
 
         public void Terminate() { }
@@ -24,6 +32,90 @@ namespace AiCad
     public sealed class Commands
     {
         public static string Version => typeof(Commands).Assembly.GetName().Version.ToString(3);
+
+        private static PaletteSet palette;
+        internal static ChatPanel Panel;
+
+        /// <summary>AI 채팅 패널을 열고 닫는다.</summary>
+        [CommandMethod("AICAD", "AICHAT", CommandFlags.Modal)]
+        public void AiChat()
+        {
+            var doc = AcApp.DocumentManager.MdiActiveDocument;
+            if (palette == null)
+            {
+                palette = new PaletteSet("AI CAD 어시스턴트", new Guid("3B1F6C52-8E0A-4C4B-9D61-2C5E7A9F4D10"))
+                {
+                    Style = PaletteSetStyles.ShowCloseButton | PaletteSetStyles.ShowAutoHideButton | PaletteSetStyles.ShowPropertiesMenu,
+                    MinimumSize = new System.Drawing.Size(300, 420),
+                };
+                Panel = new ChatPanel();
+                palette.Add("채팅", Panel);
+                palette.Visible = true;
+                palette.Dock = DockSides.Right;
+            }
+            else
+            {
+                palette.Visible = !palette.Visible;
+            }
+            if (palette.Visible)
+            {
+                try { Panel.Bind(AiSession.For(doc)); }
+                catch (System.Exception ex) { doc?.Editor.WriteMessage($"\n[AI CAD] 패널을 준비하지 못했습니다: {ex.Message}"); }
+            }
+        }
+
+        /// <summary>가구 목록 JSON(engine/projects/*.json)을 이 도면으로 불러와서 그린다. 이후 AI 채팅으로 이어서 고칠 수 있다.</summary>
+        [CommandMethod("AICAD", "AIIMPORT", CommandFlags.Modal)]
+        public void AiImport()
+        {
+            var doc = AcApp.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+            var opt = new PromptOpenFileOptions("\n가구 목록 JSON 선택") { Filter = "가구 목록 (*.json)|*.json", DialogCaption = "AI CAD — 가구 목록 불러오기" };
+            var r = ed.GetFileNameForOpen(opt);
+            if (r.Status != PromptStatus.OK) return;
+            try
+            {
+                var p = Project.FromJson(File.ReadAllText(r.StringResult, Encoding.UTF8));
+                if (p.Furniture.Count == 0) { ed.WriteMessage("\n[AI CAD] 가구 목록이 비어 있습니다. (도면 JSON이 아니라 engine/projects 의 가구 목록 파일을 고르세요)"); return; }
+                var s = AiSession.For(doc);
+                var br = p.Build(s.Tools.Rules);
+                s.SnapshotForUndo();
+                s.Apply(p, br);
+                s.Tools.Project = p;
+                ed.WriteMessage($"\n[AI CAD] 가구 {p.Furniture.Count}개를 불러와 그렸습니다. AICHAT으로 AI에게 수정을 요청할 수 있습니다.");
+                Panel?.Bind(s);
+            }
+            catch (SpecError ex) { ed.WriteMessage("\n[AI CAD] " + ex.Message); }
+            catch (System.Exception ex) when (ex is FormatException || ex is IOException) { ed.WriteMessage("\n[AI CAD] 파일을 읽지 못했습니다: " + ex.Message); }
+        }
+
+        /// <summary>현재 도면 가구들의 재단표를 CSV(엑셀)와 MD로 저장한다.</summary>
+        [CommandMethod("AICAD", "AICUTLIST", CommandFlags.Modal)]
+        public void AiCutlist()
+        {
+            var doc = AcApp.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+            var p = ProjectStore.Load(doc.Database);
+            if (p == null || p.Furniture.Count == 0) { ed.WriteMessage("\n[AI CAD] 이 도면에 AI 가구가 없습니다."); return; }
+            string baseName = string.IsNullOrEmpty(p.Name) ? "재단표" : p.Name;
+            var opt = new PromptSaveFileOptions("\n재단표 저장 위치") { Filter = "CSV (엑셀) (*.csv)|*.csv", DialogCaption = "AI CAD — 재단표 저장", InitialFileName = baseName + "_재단표.csv" };
+            string dwgDir = Path.GetDirectoryName(doc.Name);
+            if (!string.IsNullOrEmpty(dwgDir) && Directory.Exists(dwgDir)) opt.InitialDirectory = dwgDir;
+            var r = ed.GetFileNameForSave(opt);
+            if (r.Status != PromptStatus.OK) return;
+            try
+            {
+                var br = p.Build(Rules.Load());
+                File.WriteAllText(r.StringResult, Parts.ToCsv(br.Parts), new UTF8Encoding(true));
+                string md = Path.ChangeExtension(r.StringResult, ".md");
+                File.WriteAllText(md, Parts.ToMarkdown(br.Parts, "재단표 — " + baseName), new UTF8Encoding(false));
+                ed.WriteMessage($"\n[AI CAD] 재단표 저장: {r.StringResult}\n  (같은 이름의 .md 파일도 저장했습니다)");
+            }
+            catch (SpecError ex) { ed.WriteMessage("\n[AI CAD] " + ex.Message); }
+            catch (IOException ex) { ed.WriteMessage("\n[AI CAD] 저장하지 못했습니다 (파일이 엑셀에서 열려 있나요?): " + ex.Message); }
+        }
 
         /// <summary>엔진이 만든 도면 JSON을 골라서 그린다. 이전에 그린 AI 객체는 지우고 새로 그린다.</summary>
         [CommandMethod("AICAD", "AIDRAW", CommandFlags.Modal)]
@@ -84,7 +176,11 @@ namespace AiCad
         {
             var ed = AcApp.DocumentManager.MdiActiveDocument?.Editor;
             if (ed == null) return;
+            var p = ProjectStore.Load(AcApp.DocumentManager.MdiActiveDocument.Database);
             ed.WriteMessage($"\n[AI CAD] 플러그인 {Version} / .NET {Environment.Version}" +
+                            $"\n  AI: {(AiSettings.Provider == AiSettings.OpenAI ? "OpenAI" : "Claude")} (API 키 {(AiSettings.HasKey(AiSettings.Provider) ? "있음" : "없음")})" +
+                            $"\n  이 도면의 AI 가구: {(p == null ? 0 : p.Furniture.Count)}개" +
+                            $"\n  작도 규칙: {(File.Exists(Rules.UserRulesPath) ? Rules.UserRulesPath : "기본값 (DLL 내장)")}" +
                             $"\n  마지막 도면 파일: {Settings.LastJson ?? "(없음)"}");
         }
 

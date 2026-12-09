@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>7.3</LangVersion><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><RollForward>Major</RollForward></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../AiCad.Plugin/src/MiniJson.cs;../../AiCad.Plugin/src/DrawingData.cs;../../AiCad.Plugin/src/Engine/*.cs;../../AiCad.Plugin/src/Ai/*.cs" />
+    <EmbeddedResource Include="../../../engine/config/rules.json" LogicalName="AiCad.rules.json" />
+  </ItemGroup>
+</Project>

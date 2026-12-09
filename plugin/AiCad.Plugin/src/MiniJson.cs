@@ -22,6 +22,111 @@ namespace AiCad
             return v;
         }
 
+        /// <summary>깊은 복사 (Dictionary / List / 값)</summary>
+        public static object Clone(object v)
+        {
+            if (v is Dictionary<string, object> d)
+            {
+                var o = new Dictionary<string, object>(StringComparer.Ordinal);
+                foreach (var kv in d) o[kv.Key] = Clone(kv.Value);
+                return o;
+            }
+            if (v is List<object> l)
+            {
+                var o = new List<object>(l.Count);
+                foreach (var x in l) o.Add(Clone(x));
+                return o;
+            }
+            return v;
+        }
+
+        /// <summary>JSON 문자열로 쓰기. 숫자는 int/long/double 모두 지원, 한글은 그대로.</summary>
+        public static string Serialize(object v, bool indent = false)
+        {
+            var sb = new StringBuilder();
+            Write(sb, v, indent, 0);
+            return sb.ToString();
+        }
+
+        private static void Nl(StringBuilder sb, bool indent, int depth)
+        {
+            if (!indent) return;
+            sb.Append('\n').Append(' ', depth * 2);
+        }
+
+        private static void Write(StringBuilder sb, object v, bool indent, int depth)
+        {
+            switch (v)
+            {
+                case null: sb.Append("null"); return;
+                case string s: WriteString(sb, s); return;
+                case bool b: sb.Append(b ? "true" : "false"); return;
+                case double d:
+                    if (double.IsNaN(d) || double.IsInfinity(d)) { sb.Append("null"); return; }
+                    sb.Append(d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(CultureInfo.InvariantCulture) : d.ToString("R", CultureInfo.InvariantCulture));
+                    return;
+                case float f: Write(sb, (double)f, indent, depth); return;
+                case int i: sb.Append(i.ToString(CultureInfo.InvariantCulture)); return;
+                case long l: sb.Append(l.ToString(CultureInfo.InvariantCulture)); return;
+                case System.Collections.IDictionary dict:
+                {
+                    sb.Append('{');
+                    bool first = true;
+                    foreach (System.Collections.DictionaryEntry kv in dict)
+                    {
+                        if (!first) sb.Append(',');
+                        first = false;
+                        Nl(sb, indent, depth + 1);
+                        WriteString(sb, Convert.ToString(kv.Key, CultureInfo.InvariantCulture));
+                        sb.Append(indent ? ": " : ":");
+                        Write(sb, kv.Value, indent, depth + 1);
+                    }
+                    if (!first) Nl(sb, indent, depth);
+                    sb.Append('}');
+                    return;
+                }
+                case System.Collections.IEnumerable list:
+                {
+                    sb.Append('[');
+                    bool first = true;
+                    foreach (var x in list)
+                    {
+                        if (!first) sb.Append(',');
+                        first = false;
+                        Nl(sb, indent, depth + 1);
+                        Write(sb, x, indent, depth + 1);
+                    }
+                    if (!first) Nl(sb, indent, depth);
+                    sb.Append(']');
+                    return;
+                }
+                default:
+                    WriteString(sb, Convert.ToString(v, CultureInfo.InvariantCulture));
+                    return;
+            }
+        }
+
+        private static void WriteString(StringBuilder sb, string s)
+        {
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+        }
+
         private sealed class Parser
         {
             private readonly string s;

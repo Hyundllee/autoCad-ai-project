@@ -9,7 +9,7 @@
 <ApplicationPackage
     SchemaVersion="1.0"
     AutodeskProduct="AutoCAD"
-    AppVersion="0.2.0"
+    AppVersion="0.3.0"
     ProductType="Application"
     Name="AI CAD Assistant"
     Description="가구 도면 AI 어시스턴트 — 도면 엔진이 만든 JSON을 그려준다"
@@ -24,6 +24,9 @@
     <ComponentEntry AppName="AiCadAssistant" ModuleName="./Contents/R24/AiCad.Plugin.dll"
                     AppDescription="AI CAD Assistant (.NET Framework 4.8)" LoadOnAutoCADStartup="True">
       <Commands GroupName="AICAD">
+        <Command Global="AICHAT" Local="AICHAT" />
+        <Command Global="AIIMPORT" Local="AIIMPORT" />
+        <Command Global="AICUTLIST" Local="AICUTLIST" />
         <Command Global="AIDRAW" Local="AIDRAW" />
         <Command Global="AIREDRAW" Local="AIREDRAW" />
         <Command Global="AICLEAR" Local="AICLEAR" />
@@ -37,6 +40,9 @@
     <ComponentEntry AppName="AiCadAssistant" ModuleName="./Contents/R25/AiCad.Plugin.dll"
                     AppDescription="AI CAD Assistant (.NET 8)" LoadOnAutoCADStartup="True">
       <Commands GroupName="AICAD">
+        <Command Global="AICHAT" Local="AICHAT" />
+        <Command Global="AIIMPORT" Local="AIIMPORT" />
+        <Command Global="AICUTLIST" Local="AICUTLIST" />
         <Command Global="AIDRAW" Local="AIDRAW" />
         <Command Global="AIREDRAW" Local="AIREDRAW" />
         <Command Global="AICLEAR" Local="AICLEAR" />
@@ -50,6 +56,9 @@
     <ComponentEntry AppName="AiCadAssistant" ModuleName="./Contents/R26/AiCad.Plugin.dll"
                     AppDescription="AI CAD Assistant (.NET 10)" LoadOnAutoCADStartup="True">
       <Commands GroupName="AICAD">
+        <Command Global="AICHAT" Local="AICHAT" />
+        <Command Global="AIIMPORT" Local="AIIMPORT" />
+        <Command Global="AICUTLIST" Local="AICUTLIST" />
         <Command Global="AIDRAW" Local="AIDRAW" />
         <Command Global="AIREDRAW" Local="AIREDRAW" />
         <Command Global="AICLEAR" Local="AICLEAR" />

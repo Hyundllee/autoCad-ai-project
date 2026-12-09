@@ -16,12 +16,27 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>AI CAD Assistant</Product>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+
+  <!-- 채팅 패널(WinForms)과 AI 연결(HttpClient). 추가 NuGet 없이 .NET 기본 기능만 쓴다 -->
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net48'">
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!-- 기본 작도 규칙: 도면 엔진과 같은 파일을 DLL 안에 넣는다 (사용자 규칙 %APPDATA%\AiCadAssistant\rules.json이 있으면 그것을 우선) -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\engine\config\rules.json" LogicalName="AiCad.rules.json" />
+  </ItemGroup>
 
   <!-- AutoCAD .NET API (Autodesk 공식 NuGet). 실행 시에는 AutoCAD가 가진 DLL을 쓰므로 복사하지 않는다.
        버전은 정확히 고정한다. 범위로 두면 비공개 25.0.0(깨진 의존성 25.0.0-V058)이 골라질 수 있다.

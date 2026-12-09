@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AiCad.Ai
+{
+    /// <summary>Anthropic Claude — Messages API (도구 호출: tool_use / tool_result)</summary>
+    public sealed class ClaudeProvider : IAiProvider
+    {
+        public const string DefaultModel = "claude-sonnet-5-5";
+        public string BaseUrl = "https://api.anthropic.com";
+        private readonly string apiKey;
+
+        public ClaudeProvider(string apiKey, string model)
+        {
+            this.apiKey = apiKey;
+            Model = string.IsNullOrWhiteSpace(model) ? DefaultModel : model.Trim();
+        }
+
+        public string DisplayName => "Claude";
+        public string Model { get; }
+
+        /// <summary>공통 대화 → Claude messages. 연속된 도구 결과는 user 메시지 하나로 묶는다.</summary>
+        public static List<object> ToMessages(IList<ChatMessage> history)
+        {
+            var msgs = new List<object>();
+            List<object> pendingResults = null;
+            void Flush()
+            {
+                if (pendingResults == null) return;
+                msgs.Add(new Dictionary<string, object> { { "role", "user" }, { "content", pendingResults } });
+                pendingResults = null;
+            }
+            foreach (var m in history)
+            {
+                if (m.Role == "tool")
+                {
+                    if (pendingResults == null) pendingResults = new List<object>();
+                    pendingResults.Add(new Dictionary<string, object> { { "type", "tool_result" }, { "tool_use_id", m.ToolCallId }, { "content", m.Text ?? "" } });
+                    continue;
+                }
+                Flush();
+                if (m.Role == "user")
+                {
+                    msgs.Add(new Dictionary<string, object> { { "role", "user" }, { "content", m.Text ?? "" } });
+                }
+                else
+                {
+                    var blocks = new List<object>();
+                    if (!string.IsNullOrEmpty(m.Text)) blocks.Add(new Dictionary<string, object> { { "type", "text" }, { "text", m.Text } });
+                    foreach (var c in m.Calls)
+                        blocks.Add(new Dictionary<string, object> { { "type", "tool_use" }, { "id", c.Id }, { "name", c.Name }, { "input", c.Args } });
+                    if (blocks.Count == 0) blocks.Add(new Dictionary<string, object> { { "type", "text" }, { "text", "(빈 응답)" } });
+                    msgs.Add(new Dictionary<string, object> { { "role", "assistant" }, { "content", blocks } });
+                }
+            }
+            Flush();
+            return msgs;
+        }
+
+        public Dictionary<string, object> BuildRequest(string system, IList<ChatMessage> history, IList<ToolDef> tools)
+        {
+            return new Dictionary<string, object>
+            {
+                { "model", Model },
+                { "max_tokens", 4096 },
+                { "system", system },
+                { "tools", tools.Select(t => (object)new Dictionary<string, object>
+                    { { "name", t.Name }, { "description", t.Description }, { "input_schema", t.Schema } }).ToList() },
+                { "messages", ToMessages(history) },
+            };
+        }
+
+        public static AiReply ParseResponse(string body)
+        {
+            var d = MiniJson.Parse(body) as Dictionary<string, object> ?? throw new AiError("[Claude] 응답을 읽을 수 없습니다");
+            var r = new AiReply { StopReason = d.TryGetValue("stop_reason", out object sr) ? Convert.ToString(sr, CultureInfo.InvariantCulture) : null };
+            var text = new StringBuilder();
+            if (d.TryGetValue("content", out object co) && co is List<object> blocks)
+            {
+                foreach (var b in blocks.OfType<Dictionary<string, object>>())
+                {
+                    string type = b.TryGetValue("type", out object t) ? Convert.ToString(t, CultureInfo.InvariantCulture) : "";
+                    if (type == "text" && b.TryGetValue("text", out object tx)) text.Append(Convert.ToString(tx, CultureInfo.InvariantCulture));
+                    else if (type == "tool_use")
+                        r.Calls.Add(new ToolCall
+                        {
+                            Id = Convert.ToString(b["id"], CultureInfo.InvariantCulture),
+                            Name = Convert.ToString(b["name"], CultureInfo.InvariantCulture),
+                            Args = b.TryGetValue("input", out object inp) && inp is Dictionary<string, object> args ? args : new Dictionary<string, object>(),
+                        });
+                }
+            }
+            r.Text = text.ToString();
+            if (d.TryGetValue("usage", out object u) && u is Dictionary<string, object> ud)
+            {
+                if (ud.TryGetValue("input_tokens", out object it)) r.InputTokens = (int)Convert.ToDouble(it);
+                if (ud.TryGetValue("output_tokens", out object ot)) r.OutputTokens = (int)Convert.ToDouble(ot);
+            }
+            return r;
+        }
+
+        public async Task<AiReply> SendAsync(string system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey)) throw new AiError("[Claude] API 키가 없습니다. 설정에서 Anthropic API 키를 넣어 주세요");
+            var req = new HttpRequestMessage(HttpMethod.Post, BaseUrl.TrimEnd('/') + "/v1/messages")
+            {
+                Content = new StringContent(MiniJson.Serialize(BuildRequest(system, history, tools)), Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Add("x-api-key", apiKey.Trim());
+            req.Headers.Add("anthropic-version", "2023-06-01");
+            HttpResponseMessage res;
+            try { res = await Http.Client.SendAsync(req, ct).ConfigureAwait(false); }
+            catch (HttpRequestException ex) { throw new AiError("[Claude] 서버에 연결하지 못했습니다. 인터넷 연결이나 회사 방화벽을 확인하세요\n  자세히: " + ex.Message); }
+            string body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) throw Http.Error("Claude", (int)res.StatusCode, body);
+            return ParseResponse(body);
+        }
+    }
+}
