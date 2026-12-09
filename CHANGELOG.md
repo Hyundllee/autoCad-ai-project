@@ -1,5 +1,12 @@
 # 변경 기록
 
+## 2026-12-09 — 2단계 PC 확인: AutoCAD 2027에서 동작
+
+- .NET 10 SDK로 PC 빌드 성공 (2023·2024 / 2025·2026 / 2027용 DLL 세 개)
+- AutoCAD 2027: `NETLOAD` → `AIDRAW` → `wardrobe_master.json`으로 기존 작업 도면(가구1·가구2) 그리기 성공
+- 남은 문제: 번들(`%APPDATA%\Autodesk\ApplicationPlugins`)이 시작 시 자동 로드되지 않음 → 원인 확인 중
+- 할 일 추가: 판매 전 AutoCAD 2023·2024·2025·2026 실행 확인
+
 ## 2026-12-09 — 플러그인 빌드 오류 수정
 
 - 증상: `NU1102 AutoCAD.NET.Core (= 25.0.0-V058)을 찾을 수 없습니다`
