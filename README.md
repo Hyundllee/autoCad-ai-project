@@ -10,7 +10,7 @@
 | 폴더 | 내용 | 단계 |
 |---|---|---|
 | `engine/` | 도면 엔진 (Python). 가구 사양 검사 → 선·치수·문자 계산 → SCR / DXF / JSON / 재단표 | 0~1단계 ✅ |
-| `plugin/` | 오토캐드 플러그인 (C# .NET). JSON을 받아 도면에 그리기 | 2단계 |
+| `plugin/` | 오토캐드 플러그인 (C# .NET, AutoCAD 2023~2027). JSON을 읽어 도면에 그리기 | 2단계 🔧 |
 | `panel/` | 오토캐드 안 채팅 패널 (WebView2 + HTML/JS) | 3단계 |
 | `server/` | 엔진 API, 로그인, 구독 결제 | 4단계 |
 | `docs/` | 프로세스, 작도 규칙 문서 | - |
@@ -31,8 +31,9 @@ python tests/test_engine.py     # 자동 검사
 - 재단표 표기·계산 방식: [docs/cutlist.md](docs/cutlist.md)
 - 새 가구 종류 추가: `engine/drawing_engine/furniture/`에 파일(PARAMS, calc, build, parts)을 만들고 `__init__.py`의 `MODULES`에 등록
 
-## 오토캐드에서 보기 (현재 방식)
+## 오토캐드에서 보기
 
-1. `out/wardrobe_master.scr`을 오토캐드 작업 폴더로 복사
-2. 오토캐드에서 `UPD` 입력 (UPD.lsp가 SCR 실행)
-3. 2단계 플러그인이 완성되면 이 과정이 필요 없어진다
+- **플러그인 (2단계)**: `AIDRAW` → `engine\out\wardrobe_master.json` 선택. 설치 방법: [plugin/README.md](plugin/README.md)
+- **스크립트 (이전 방식)**: `out/wardrobe_master.scr` + `UPD`
+
+문서: [도면 JSON 형식](docs/drawing-json.md) · [입력 형식](docs/input-format.md) · [재단표](docs/cutlist.md)

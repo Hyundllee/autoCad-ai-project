@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AutoCAD 버전별 .NET
+      2023, 2024  → .NET Framework 4.8  (net48)
+      2025, 2026  → .NET 8              (net8.0-windows)
+      2027        → .NET 10             (net10.0-windows)
+    한 번의 빌드로 세 가지 DLL이 나온다. 빌드에는 .NET 10 SDK가 필요하다.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0-windows;net10.0-windows</TargetFrameworks>
+    <AssemblyName>AiCad.Plugin</AssemblyName>
+    <RootNamespace>AiCad</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <Version>0.2.0</Version>
+    <Product>AI CAD Assistant</Product>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <!-- AutoCAD .NET API (Autodesk 공식 NuGet). 실행 시에는 AutoCAD가 가진 DLL을 쓰므로 복사하지 않는다. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- 2023 API로 빌드하면 2023·2024 둘 다 로드된다 -->
+    <PackageReference Include="AutoCAD.NET" Version="[24.2.0,24.3.99]" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
+    <!-- 2025 API로 빌드하면 2025·2026 둘 다 로드된다 -->
+    <PackageReference Include="AutoCAD.NET" Version="[25.0.0,25.99.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <PackageReference Include="AutoCAD.NET" Version="[26.0.0,26.99.0]" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

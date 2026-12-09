@@ -62,7 +62,7 @@ def main():
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     d = res.drawing
     write_scr(d, out / f"{a.name}.scr")
-    write_json(d, out / f"{a.name}.json", res.info, res.parts)
+    write_json(d, out / f"{a.name}.json", res.info, res.parts, project.get("name", a.name))
     write_csv(res.parts, out / f"{a.name}_cutlist.csv")
     write_markdown(res.parts, out / f"{a.name}_cutlist.md", f"재단표 — {project.get('name', a.name)}")
     try:

@@ -1,5 +1,30 @@
 # 변경 기록
 
+## 2026-12-09 — 2단계 코드 완료: 오토캐드 플러그인 (AutoCAD 2023~2027)
+
+**한 일**
+- C# 플러그인 `plugin/AiCad.Plugin` — 한 번 빌드로 세 가지 DLL
+  - 2023·2024 → .NET Framework 4.8 / 2025·2026 → .NET 8 / 2027 → .NET 10
+- 명령어: `AIDRAW`(파일 골라 그리기), `AIREDRAW`(마지막 파일 다시 그리기), `AICLEAR`(AI 객체 지우기), `AIINFO`
+- AI가 그린 객체에만 표시(XData `AICAD`)를 붙여서, 다시 그릴 때 **그 객체만** 지움 → 같은 레이어에 사용자가 그린 선은 안전
+  (이전 SCR 방식은 관리 레이어 전체를 지웠음)
+- 한 번 그리기 = Undo 한 번, 오류 시 아무것도 바꾸지 않음
+- 전용 치수 스타일 `AI-DIM` 사용 (도면의 Standard 스타일을 바꾸지 않음), DIMLFAC 1 강제
+- 자동 로드 번들(`PackageContents.xml`) + 빌드·설치 스크립트(`build-bundle.ps1 -Install`)
+- 엔진 JSON 형식 v2: `format`, `name`, `style`(레이어 색, 점선 레이어, 글꼴, 치수 변수, 해치) 추가 → [docs/drawing-json.md](docs/drawing-json.md)
+
+**검증 (클라우드 작업 환경)**
+- 플러그인 코드 C# 7.3(.NET Framework 4.8 수준) 컴파일 확인 (대체 API 타입으로 점검)
+- 엔진 JSON 읽기: 객체 277개 전부, 한글 문자, 치수 지정 문자, 잘못된 파일 오류 메시지 확인
+- 엔진 자동 검사 9개 통과, 도면 내용 변화 없음
+
+**PC에서 확인할 것**
+- .NET 10 SDK 설치 → `plugin\build-bundle.ps1 -Install` → AutoCAD 2027에서 `AIDRAW`
+- `UPD`로 그린 도면과 같은지 비교 (치수 크기·색, 점선, 해치, 한글)
+
+**다음 (3단계)**
+- 오토캐드 안 AI 채팅 패널 (WebView2) + AI 도구 호출
+
 ## 2026-12-08 — 1단계 완료: 입력 형식 · 재단표
 
 **한 일**
