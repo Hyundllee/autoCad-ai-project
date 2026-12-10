@@ -5,7 +5,7 @@
 <img src="docs/images/panel-chat.png" width="300" alt="MOA CAD AI 도우미 패널">
 사용자는 본인 AI를 연결해서 말로 요청하고, 도면은 **도면 엔진의 규칙대로** 그려진다.
 
-전체 계획: [docs/process.md](docs/process.md) · 변경 기록: [CHANGELOG.md](CHANGELOG.md)
+전체 계획: [docs/process.md](docs/process.md) · 변경 기록: [CHANGELOG.md](CHANGELOG.md) · **다른 PC에서 쓰기: [docs/install-other-pc.md](docs/install-other-pc.md)**
 
 ## 폴더 구조
 

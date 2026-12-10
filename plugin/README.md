@@ -64,6 +64,8 @@ AutoCAD 오른쪽에 붙는 **MOA CAD AI 도우미 패널**에서 말로 요청�
 
 ## 빌드와 설치 (Windows)
 
+> 다른 PC에서 처음부터 설치하는 순서(소스 받기 → .NET SDK → 빌드 → NETLOAD → AI 연결 → 기억 옮기기)는 [다른 PC에서 쓰는 방법](../docs/install-other-pc.md)에 정리돼 있어요.
+
 ### 처음 한 번: .NET 10 SDK 설치
 - https://dotnet.microsoft.com/download/dotnet/10.0 → **SDK** (x64) 설치
 - Visual Studio는 없어도 된다 (코드를 고치거나 디버깅할 때만 Visual Studio 2026 권장)
