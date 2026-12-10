@@ -26,6 +26,9 @@
   <!-- 채팅 패널(WinForms)과 AI 연결(HttpClient). 추가 NuGet 없이 .NET 기본 기능만 쓴다 -->
   <PropertyGroup Condition="'$(TargetFramework)' != 'net48'">
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WFO1000: 화면 디자이너용 속성 검사 (.NET 10). 이 프로젝트는 디자이너를 쓰지 않으므로 경고로만 -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);WFO1000</WarningsNotAsErrors>
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="System.Windows.Forms" />

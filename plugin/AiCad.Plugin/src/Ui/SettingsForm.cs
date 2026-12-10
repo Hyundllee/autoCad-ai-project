@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -201,6 +202,7 @@ namespace AiCad.Ui
         {
             private readonly ProviderInfo info;
             private bool selected, hover;
+            [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public bool Selected { get { return selected; } set { selected = value; Invalidate(); } }
 
             public ProviderCard(ProviderInfo info)
@@ -264,7 +266,9 @@ namespace AiCad.Ui
                 ph.BringToFront();
             }
 
+            [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public string Value { get { return box.Text.Trim(); } set { box.Text = value ?? ""; } }
+            [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
             public string Placeholder { set { ph.Text = value; } }
 
             protected override void OnLayout(LayoutEventArgs e)
