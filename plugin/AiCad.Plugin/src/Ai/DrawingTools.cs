@@ -41,6 +41,10 @@ namespace AiCad.Ai
         public Func<Shape> CaptureShape;
         /// <summary>기억 파일을 다시 읽는 방법 (다른 도면에서 바꿨을 수 있음). 시험에서는 그대로.</summary>
         public Func<UserMemory> LoadMemory;
+        /// <summary>새 도면 파일 만들기 (이름, 옮길 가구, 덮어쓰기) → 저장한 경로. 실패하면 InvalidOperationException(한글).</summary>
+        public Func<string, Project, bool, string> CreateDrawing;
+        /// <summary>요청이 다 끝난 뒤 할 일 (예: 새 도면 열기). 패널이 실행하고 비운다.</summary>
+        public Action AfterRun;
         /// <summary>가구 목록이 바뀌었을 때 도면을 다시 그리는 콜백 (AutoCAD에서는 Drawer로 그림)</summary>
         public Action<Project, BuildResult> OnChanged;
         /// <summary>도면에서 사용자가 선택한 AI 가구와 부분들 (없으면 null)</summary>
@@ -103,6 +107,17 @@ namespace AiCad.Ai
                 Name = "get_selection",
                 Description = "도면에서 지금 선택된 가구 id와 부분(몇 번 통, 도어 n, 하부장 선반 n, 측판 등). 안내문의 '지금 선택'이 없거나 오래됐을 때만.",
                 Schema = Obj(new Dictionary<string, object>(), new List<object>()),
+            });
+            defs.Add(new ToolDef
+            {
+                Name = "new_drawing",
+                Description = "새 도면(DWG 파일)을 만들어 연다. 지금 도면과 같은 폴더에 저장. copy_ids의 가구는 새 도면으로 복사해서 그린다. 같은 이름 파일이 있으면 실패하므로 사용자에게 물어본 뒤 overwrite:true.",
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "name", Str("파일 이름 (예: Drawing2, 안방 붙박이장). .dwg는 붙이지 않아도 됨") },
+                    { "copy_ids", new Dictionary<string, object> { { "type", "array" }, { "items", new Dictionary<string, object> { { "type", "string" } } }, { "description", "새 도면으로 복사할 가구 id (없으면 빈 도면)" } } },
+                    { "overwrite", new Dictionary<string, object> { { "type", "boolean" }, { "description", "같은 이름 파일을 덮어쓸지 (사용자가 허락했을 때만 true)" } } },
+                }, new List<object> { "name" }),
             });
             var nums = Rules.AdjustableNumbers();
             defs.Add(new ToolDef
@@ -168,6 +183,7 @@ namespace AiCad.Ai
                     case "remove_furniture": return Remove(call.Args, out changed);
                     case "get_cutlist": return Cutlist(call.Args);
                     case "get_selection": return Selection();
+                    case "new_drawing": return NewDrawing(call.Args);
                     case "remember": return Remember(call.Args, out changed);
                     case "forget": return Forget(call.Args, out changed);
                     case "save_symbol": return SaveSymbol(call.Args, out changed);
@@ -281,6 +297,37 @@ namespace AiCad.Ai
             var parts = id.Length == 0 ? br.Parts : br.Parts.Where(p => p.Id == id).ToList();
             if (id.Length > 0 && parts.Count == 0) return Fail($"'{id}' 가구가 없습니다");
             return Ok(new Dictionary<string, object> { { "markdown", Parts.ToMarkdown(parts) } });
+        }
+
+        // ---------------- 새 도면 ----------------
+        private static readonly char[] BadNameChars = { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
+
+        private string NewDrawing(Dictionary<string, object> args)
+        {
+            string name = args.TryGetValue("name", out object n) ? Convert.ToString(n, CultureInfo.InvariantCulture)?.Trim() ?? "" : "";
+            if (name.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4).Trim();
+            if (name.Length == 0) return Fail("새 도면 이름(name)이 필요합니다");
+            if (name.IndexOfAny(BadNameChars) >= 0 || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+                return Fail("파일 이름에 쓸 수 없는 글자(\\ / : * ? \" < > |)가 있습니다");
+            if (CreateDrawing == null) return Fail("이 환경에서는 새 도면을 만들 수 없습니다");
+            var copy = new Project { Name = name };
+            if (args.TryGetValue("copy_ids", out object ci) && ci is List<object> ids)
+                foreach (var o in ids)
+                {
+                    string id = Convert.ToString(o, CultureInfo.InvariantCulture);
+                    var f = Project.Find(id);
+                    if (f == null) return Fail($"'{id}' 가구가 없습니다");
+                    copy.Furniture.Add(MiniJson.Clone(f) as Dictionary<string, object>);
+                }
+            bool overwrite = args.TryGetValue("overwrite", out object ow) && ow is bool b && b;
+            string path;
+            try { path = CreateDrawing(name, copy, overwrite); }
+            catch (InvalidOperationException e) { return Fail(e.Message); }
+            return Ok(new Dictionary<string, object>
+            {
+                { "created", path }, { "copied", copy.Furniture.Select(f => (object)IdOf(f)).ToList() },
+                { "note", "요청이 끝나면 새 도면 창이 열리고 도우미도 새 도면으로 넘어간다. 원래 도면은 그대로 열려 있다." },
+            });
         }
 
         // ---------------- 기억 ----------------

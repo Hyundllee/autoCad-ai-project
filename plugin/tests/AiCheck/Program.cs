@@ -79,11 +79,14 @@ class P {
       bool ch4 = await a4.RunAsync("가구2 선반 6개로", CancellationToken.None);
       Check(ch4 && Convert.ToDouble(t4.Project.Find("가구2")["shelves_per_section"]) == 6 && a4.LastUsage.Calls == 1, "JSON 답의 도구 호출 실행 + 한 번에 끝");
       Check(a4.LastUsage.CacheRead == 3000 && a4.LastUsage.Output == 40, "토큰 집계");
+      var lim = ((ClaudeCodeProvider)a4.Provider).LastLimit;
+      Console.WriteLine("    한도 표시: " + lim?.Text());
+      Check(lim != null && lim.Type == "five_hour" && Math.Abs(lim.UsedPercent.Value - 82) < 1e-6 && lim.ResetsAt.HasValue && lim.Text().Contains("남은 18%") && lim.Text().StartsWith("⚠"), "구독 한도 읽기 (5시간 82% 사용, 경고)");
       var lg = (System.Collections.Generic.Dictionary<string, object>)MiniJson.Parse(File.ReadAllText(logf));
       var args = ((System.Collections.Generic.List<object>)lg["args"]).Select(x => (string)x).ToList();
       int ti = args.IndexOf("--tools");
       Check(args[0] == "-p" && ti >= 0 && args[ti + 1] == "" && args[args.IndexOf("--model") + 1] == "sonnet" && !args.Contains("--bare"), "인자: -p, 기본 도구 끔(--tools \"\"), 모델 sonnet, --bare 안 씀");
-      Check(args.Contains("--no-session-persistence") && args.Contains("--strict-mcp-config") && args[args.IndexOf("--output-format") + 1] == "json", "인자: 세션 안 남김, MCP 끔, JSON 출력");
+      Check(args.Contains("--no-session-persistence") && args.Contains("--strict-mcp-config") && args[args.IndexOf("--output-format") + 1] == "stream-json" && args.Contains("--verbose"), "인자: 세션 안 남김, MCP 끔, stream-json 출력");
       Check(((string)lg["system"]).Contains("update_furniture") && ((string)lg["system"]).Contains("답하는 형식"), "안내문 파일에 도구 목록·답 형식");
       Check(((string)lg["stdin"]).Contains("[사용자] 가구2 선반 6개로") && ((string)lg["stdin"]).Contains("## 지금 도면"), "입력에 지금 도면 + 대화");
       Check(!(bool)lg["api_key_env"], "ANTHROPIC_API_KEY 빼고 실행 (구독으로 쓰게)");
@@ -171,6 +174,20 @@ class P {
       t6.Execute(new ToolCall { Name = "reset_symbol", Args = { { "kind", "garment" } } }, out bool c5);
       Check(c5 && lastBr.Drawing.Plines.Count(x => x.Layer == "SHIRT") == 22, "기본 셔츠로 되돌리기");
       File.Delete(UserMemory.FilePath);
+    }
+    Console.WriteLine("[새 도면]");
+    {
+      var t7 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "sample.json"))), Rules.Default());
+      string gotName = null; Project gotCopy = null;
+      t7.CreateDrawing = (n, p, ow) => { gotName = n; gotCopy = p; if (n == "있음" && !ow) throw new InvalidOperationException("같은 이름 파일이 이미 있습니다"); return "C:\\도면\\" + n + ".dwg"; };
+      string r7 = t7.Execute(new ToolCall { Name = "new_drawing", Args = { { "name", "Drawing2.dwg" }, { "copy_ids", new System.Collections.Generic.List<object> { "가구1" } } } }, out bool c7);
+      Check(!c7 && gotName == "Drawing2" && gotCopy.Furniture.Count == 1 && gotCopy.Find("가구1") != null && r7.Contains("Drawing2.dwg"), "새 도면: 이름 정리(.dwg 뗌) + 가구1 복사, 지금 도면은 그대로");
+      gotCopy.Furniture[0]["wall_w"] = 9999.0;
+      Check(Convert.ToDouble(t7.Project.Find("가구1")["wall_w"]) == 1840, "복사본을 바꿔도 원래 가구는 안 바뀜");
+      Check(t7.Execute(new ToolCall { Name = "new_drawing", Args = { { "name", "있음" } } }, out bool _x).Contains("이미 있습니다"), "같은 이름 → 묻도록 안내");
+      Check(t7.Execute(new ToolCall { Name = "new_drawing", Args = { { "name", "a/b" } } }, out bool _y).Contains("쓸 수 없는 글자"), "파일 이름 검사");
+      Check(t7.Execute(new ToolCall { Name = "new_drawing", Args = { { "name", "x" }, { "copy_ids", new System.Collections.Generic.List<object> { "없는가구" } } } }, out bool _z).Contains("가구가 없습니다"), "없는 가구 복사 거절");
+      Check(Assistant.ResultSummary(r7).Contains("새 도면 저장") && Assistant.ResultSummary(r7).Contains("가구 1개 복사"), "결과 표시: " + Assistant.ResultSummary(r7));
     }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();

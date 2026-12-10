@@ -186,7 +186,7 @@ namespace AiCad.Ai
         }
 
         private static bool IsEdit(string name)
-            => name == "update_furniture" || name == "remove_furniture" || name == "remember" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
+            => name == "update_furniture" || name == "remove_furniture" || name == "new_drawing" || name == "remember" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
 
         private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
         {
@@ -203,6 +203,8 @@ namespace AiCad.Ai
                 string id = d.TryGetValue("id", out object iv) ? Convert.ToString(iv, CultureInfo.InvariantCulture) : "";
                 if (d.TryGetValue("remembered", out object rem))
                     return $"   ↳ 기억함 ({ValueText(d["number"])}번) · 다음 대화와 다른 도면에도 적용" + (d.TryGetValue("redrawn", out object rd) && rd is bool rb && rb ? " · 도면 다시 그림" : "");
+                if (d.TryGetValue("created", out object cr))
+                    return $"   ↳ 새 도면 저장: {cr}" + (d["copied"] is List<object> cl && cl.Count > 0 ? $" · 가구 {cl.Count}개 복사" : "") + " · 곧 열려요";
                 if (d.TryGetValue("forgot", out object fg)) return $"   ↳ 기억에서 지움: {fg}";
                 if (d.TryGetValue("saved", out object sv))
                     return $"   ↳ 내 기호 저장: {d["label"]} (선 {ValueText(d["lines"])}개, {d["size"]}) · 다음부터 이 모양으로 그림";
@@ -264,6 +266,7 @@ namespace AiCad.Ai
                 case "remove_furniture": return $"› {id} 삭제";
                 case "get_cutlist": return "› 재단표 확인" + (id.Length > 0 ? $": {id}" : "");
                 case "get_selection": return "› 도면에서 선택한 가구 확인";
+                case "new_drawing": return "› 새 도면 만들기: " + (c.Args.TryGetValue("name", out object nm) ? Convert.ToString(nm, CultureInfo.InvariantCulture) : "");
                 case "remember": return "› 기억: " + (c.Args.TryGetValue("text", out object tx) ? Convert.ToString(tx, CultureInfo.InvariantCulture) : "");
                 case "forget": return "› 기억 지우기: " + (c.Args.TryGetValue("number", out object nb) ? ValueText(nb) + "번" : "");
                 case "save_symbol": return "› 선택한 모양을 내 기호로 저장" + (c.Args.TryGetValue("label", out object lb) ? $": {lb}" : "");

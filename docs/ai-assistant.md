@@ -33,7 +33,35 @@
 | `update_furniture` | 기존 가구의 일부 값 수정 (`changes`에 바꿀 항목만) |
 | `remove_furniture` | 가구 삭제 (사용자가 분명히 원할 때만) |
 | `get_cutlist` | 재단표 |
-| `get_selection` | 도면에서 사용자가 선택한 AI 가구 ("이거 고쳐줘") |
+| `get_selection` | 도면에서 선택한 가구와 **부분** (도어 n, n번 통, 하부장 선반 n, 측판 …) |
+| `new_drawing` | 새 도면(DWG) 만들기 — 지금 도면과 같은 폴더에 저장, 가구 복사 가능, 요청이 끝나면 열림 |
+| `remember` / `forget` | 내 규칙 기억·지우기 ("앞으로 손잡이 센터는 1000") |
+| `save_symbol` / `reset_symbol` | 도면에 그린 모양을 내 기호로 저장 ("이 셔츠 기억해") / 기본 모양으로 |
+
+### 선택한 부분 알아보기 (0.5.0)
+
+AI가 그린 객체마다 XData에 **부분 이름**을 붙인다: `AICAD` + 도면 이름 + 가구 id + 부분 (예: `몸통 도면 · 2번 통 · 하부장 선반 1`, `도어 도면 · 도어 3`, `TOP VIEW · 1번 통 · 도어 2`, `치수`).
+도면에서 고른 것이 있으면 요청할 때 안내문의 바뀌는 부분에 `## 지금 선택`으로 같이 보낸다 → AI가 `get_selection`을 따로 부르지 않아도 된다(왕복 절약).
+사양이 가구 전체 값(예: 장마다 선반 수)인 항목은 한 판만 바꿀 수 없으므로, AI가 "가구 전체에 적용된다"고 알리고 묻는다.
+0.5.0 전에 그린 도면은 부분 이름이 없으니 `AIREDRAW`로 한 번 다시 그린다.
+
+### 기억 (0.5.0)
+
+AI 모델을 학습시키는 것이 아니라, 플러그인이 `%APPDATA%\AiCadAssistant\memory.json`에 저장했다가 매번 적용한다. 다른 도면·다음 실행·다른 AI에도 그대로.
+
+- **규칙 문장**: "서랍 높이는 항상 250" → 안내문(고정 부분)에 들어가 AI가 따른다
+- **작도 규칙 숫자**: "손잡이 센터는 1000으로 기억해" → `door.handle.center_y = 1000`을 기본 규칙 위에 덮어써서 바로 다시 그림. 같은 규칙을 다시 정하면 새 값으로 바뀜, 잊으면 기본값으로
+- **내 기호**: 도면에 셔츠를 그리고 선택 → "이 셔츠 기억해" → 선·폴리선·호·원·스플라인을 모양으로 저장(곡선은 점으로 나눔). 다음부터 의류를 그 모양으로 그림. 모양의 맨 위 가운데가 옷걸이 고리 위치(옷봉 위 24)에 오고, 그린 크기 그대로 쓴다
+- 확인: `AIINFO`에 기억 목록이 나온다
+
+### 남은 사용량 (0.5.0)
+
+- Claude 구독: `claude -p --output-format stream-json --verbose`로 받아서 `rate_limit_event`(한도 종류·사용 %·초기화 시각)를 패널에 표시 (예: `⚠ 5시간 한도 거의 다 씀 · 82% 사용 (남은 18%) · 19:53 초기화`). 정보가 오지 않으면 claude.ai 사용량 페이지 링크
+- API 키 방식: 잔액은 API로 알 수 없어서 콘솔(결제·사용량) 링크 + 지금까지처럼 쓴 금액 추정
+
+### 말로 입력 (0.5.0)
+
+입력창 아래 **🎤 말하기** → 입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다. 한국어 가능, 무료, 별도 프로그램 없음. 말한 내용이 입력창에 들어오면 Enter.
 
 도구 입력 형식은 가구 종류의 입력값 정의(PARAMS)에서 자동으로 만들어진다. 새 가구 종류를 추가하면 `add_<종류>` 도구가 자동으로 생긴다.
 
@@ -57,7 +85,7 @@
 - **개인 사용 전용.** Anthropic은 다른 회사 제품이 고객의 Claude 구독(Free·Pro·Max) 로그인으로 요청을 대신 보내는 것을 허용하지 않는다. 판매·배포 버전에서는 이 연결을 빼고 API 키 방식만 둔다.
 - 준비: Claude Code 설치 → PowerShell에서 `claude` 실행해 내 Claude 계정으로 로그인 → `claude -p "안녕"`이 답하면 끝
 - 실행 방식 (`src/Ai/ClaudeCodeProvider.cs`)
-  - `claude -p --output-format json --model sonnet --system-prompt-file <안내문> --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 1`
+  - `claude -p --output-format stream-json --verbose --model sonnet --system-prompt-file <안내문> --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 1`
   - `--tools ""`: 파일 읽기·명령 실행 같은 Claude Code 기본 도구를 모두 끔. 도면은 플러그인 도구로만 바뀐다
   - `--system-prompt-file`: Claude Code 기본 안내문 대신 우리 안내문(작도 규칙 + 도면 도구 목록 + 답 형식)
   - `--bare`는 쓰지 않음 (bare는 구독 로그인을 쓰지 않고 API 키가 필요)
@@ -102,7 +130,8 @@
 | `src/Engine/*` | 도면 엔진 C# (Python 엔진과 결과 동일 — `plugin/tests/run-checks.sh`로 확인) |
 | `src/Ai/AiTypes.cs` | 공통 대화 형식, HTTP, 한글 오류 |
 | `src/Ai/ClaudeProvider.cs`, `OpenAiProvider.cs` | 회사별 요청·응답 변환 |
-| `src/Ai/ClaudeCodeProvider.cs` | Claude 구독(개인용): `claude -p` 실행, JSON 답 → 도구 호출 |
+| `src/Ai/ClaudeCodeProvider.cs` | Claude 구독(개인용): `claude -p` 실행, JSON 답 → 도구 호출, 한도 정보 |
+| `src/Engine/UserMemory.cs` | 기억(규칙 문장·규칙 숫자·내 기호) 저장·적용 |
 | `src/Ai/DrawingTools.cs` | AI 도구 정의와 실행 (검사 통과 시에만 반영) |
 | `src/Ai/Assistant.cs` | 대화 진행 (AI ↔ 도구 반복, 최대 12번), 시스템 안내문 |
 | `src/AiSession.cs` | 도면별 상태: 가구 목록, 대화, 되돌리기 |

@@ -13,6 +13,11 @@ if log:
 mode = os.environ.get("FAKE_MODE", "edit")
 usage = {"input_tokens": 12, "output_tokens": 40, "cache_read_input_tokens": 3000, "cache_creation_input_tokens": 500}
 def out(result, err=False, sub="success"):
+    if "stream-json" in args:
+        print(json.dumps({"type": "system", "subtype": "init", "tools": []}))
+        if mode == "edit":
+            print(json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "rateLimitType": "five_hour",
+                                                                               "resetsAt": 1796900000, "utilization": 0.82}}))
     print(json.dumps({"type": "result", "subtype": sub, "is_error": err, "result": result,
                       "session_id": "x", "total_cost_usd": 0.01, "usage": usage}, ensure_ascii=False))
 if mode == "edit":

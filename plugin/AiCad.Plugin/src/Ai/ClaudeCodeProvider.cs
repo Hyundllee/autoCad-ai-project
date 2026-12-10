@@ -33,6 +33,71 @@ namespace AiCad.Ai
         }
 
         public string DisplayName => "Claude 구독";
+
+        /// <summary>claude가 마지막으로 알려 준 구독 한도 정보 (없으면 null)</summary>
+        public LimitInfo LastLimit { get; private set; }
+
+        /// <summary>구독 사용 한도 (claude stream-json의 rate_limit_event). 필드가 없을 수 있어 모두 선택 값.</summary>
+        public sealed class LimitInfo
+        {
+            public string Status;        // allowed | allowed_warning | rejected …
+            public string Type;          // five_hour | seven_day …
+            public DateTime? ResetsAt;   // 현지 시각
+            public double? UsedPercent;  // 0~100
+
+            public string Text()
+            {
+                string kind;
+                switch (Type ?? "")
+                {
+                    case "five_hour": kind = "5시간 한도"; break;
+                    case "seven_day": kind = "주간 한도"; break;
+                    case "seven_day_opus": kind = "주간 Opus 한도"; break;
+                    case "seven_day_sonnet": kind = "주간 Sonnet 한도"; break;
+                    case "": kind = "구독 한도"; break;
+                    default: kind = Type.Replace('_', ' ') + " 한도"; break;
+                }
+                var parts = new List<string>();
+                string st = (Status ?? "").ToLowerInvariant();
+                if (st == "rejected") parts.Add("⛔ " + kind + " 도달");
+                else if (st.Contains("warning")) parts.Add("⚠ " + kind + " 거의 다 씀");
+                else parts.Add(kind);
+                if (UsedPercent.HasValue) parts.Add($"{Math.Round(UsedPercent.Value):0}% 사용 (남은 {Math.Max(0, 100 - Math.Round(UsedPercent.Value)):0}%)");
+                else if (st == "allowed") parts.Add("여유 있음");
+                if (ResetsAt.HasValue)
+                {
+                    var r = ResetsAt.Value;
+                    parts.Add((r.Date == DateTime.Now.Date ? r.ToString("HH:mm", CultureInfo.InvariantCulture) : r.ToString("M/d HH:mm", CultureInfo.InvariantCulture)) + " 초기화");
+                }
+                return string.Join(" · ", parts);
+            }
+
+            public static LimitInfo From(Dictionary<string, object> d)
+            {
+                object Get(params string[] keys) { foreach (var k in keys) if (d.TryGetValue(k, out object v) && v != null) return v; return null; }
+                var li = new LimitInfo
+                {
+                    Status = Convert.ToString(Get("status"), CultureInfo.InvariantCulture),
+                    Type = Convert.ToString(Get("rateLimitType", "rate_limit_type", "type"), CultureInfo.InvariantCulture),
+                };
+                object u = Get("utilization", "usedPercent", "used_percent", "percent");
+                if (u is double || u is int || u is long)
+                {
+                    double x = Convert.ToDouble(u, CultureInfo.InvariantCulture);
+                    li.UsedPercent = x <= 1.0 ? x * 100 : x;
+                }
+                object ra = Get("resetsAt", "resets_at");
+                if (ra is double || ra is int || ra is long)
+                {
+                    double t = Convert.ToDouble(ra, CultureInfo.InvariantCulture);
+                    if (t > 1e12) t /= 1000;   // 밀리초면 초로
+                    li.ResetsAt = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(t).ToLocalTime();
+                }
+                else if (ra is string rs && DateTime.TryParse(rs, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime dt))
+                    li.ResetsAt = DateTime.SpecifyKind(dt, DateTimeKind.Utc).ToLocalTime();
+                return li;
+            }
+        }
         public string Model { get; }
 
         // ---------------- claude 실행 파일 찾기 ----------------
@@ -113,7 +178,7 @@ namespace AiCad.Ai
             return string.Join(" ", new[]
             {
                 "-p",
-                "--output-format", "json",
+                "--output-format", "stream-json", "--verbose",   // 한 줄씩: 한도 정보(rate_limit_event) + 마지막 결과(result)
                 "--model", Quote(Model),
                 "--system-prompt-file", Quote(systemFile),
                 "--tools", "\"\"",
@@ -128,12 +193,28 @@ namespace AiCad.Ai
 
         // ---------------- 결과 읽기 ----------------
 
-        /// <summary>claude --output-format json 결과 → AiReply</summary>
+        /// <summary>claude 결과 → AiReply. stream-json(여러 줄)과 json(한 줄) 모두 읽는다.</summary>
         public AiReply ParseOutput(string stdout)
         {
-            Dictionary<string, object> d;
-            try { d = MiniJson.Parse(LastJsonLine(stdout)) as Dictionary<string, object>; }
-            catch (FormatException) { d = null; }
+            Dictionary<string, object> d = null;
+            foreach (var raw in (stdout ?? "").Split('\n'))
+            {
+                string line = raw.Trim();
+                if (!line.StartsWith("{", StringComparison.Ordinal)) continue;
+                Dictionary<string, object> m;
+                try { m = MiniJson.Parse(line) as Dictionary<string, object>; }
+                catch (FormatException) { continue; }
+                if (m == null) continue;
+                string type = m.TryGetValue("type", out object ty) ? Convert.ToString(ty, CultureInfo.InvariantCulture) : "";
+                if (type == "rate_limit_event" && m.TryGetValue("rate_limit_info", out object ri) && ri is Dictionary<string, object> rid)
+                    LastLimit = LimitInfo.From(rid);
+                else if (type == "result" || m.ContainsKey("result")) d = m;
+            }
+            if (d == null)
+            {
+                try { d = MiniJson.Parse(LastJsonLine(stdout)) as Dictionary<string, object>; }
+                catch (FormatException) { d = null; }
+            }
             if (d == null) throw new AiError("[Claude 구독] 응답을 읽을 수 없습니다\n  자세히: " + Short(stdout));
 
             string result = d.TryGetValue("result", out object rs) ? Convert.ToString(rs, CultureInfo.InvariantCulture) ?? "" : "";

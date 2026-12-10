@@ -44,7 +44,7 @@ namespace AiCad
             Tools = new DrawingTools(project, Rules.Load(), UserMemory.Load())
             {
                 OnChanged = Apply, GetSelection = SelectedFurniture, CaptureShape = CaptureSelectedShape,
-                ReloadRules = Rules.Load, LoadMemory = UserMemory.Load,
+                ReloadRules = Rules.Load, LoadMemory = UserMemory.Load, CreateDrawing = CreateDrawing,
             };
             Assistant = new Assistant(Ui.AiSettings.Create(), Tools);
         }
@@ -115,6 +115,53 @@ namespace AiCad
             }
             catch (Autodesk.AutoCAD.Runtime.Exception) { return null; }
             return shape;
+        }
+
+        /// <summary>
+        /// 새 도면 파일을 만든다: 지금 도면과 같은 폴더(저장 전 도면이면 '문서')에 저장하고, 옮길 가구가 있으면 그려 넣는다.
+        /// 창은 요청이 끝난 뒤(AfterRun) 연다 — 작업 중에 도면이 바뀌지 않게.
+        /// </summary>
+        public string CreateDrawing(string name, Project copy, bool overwrite)
+        {
+            string folder = null;
+            try { if (Doc.IsNamedDrawing) folder = Path.GetDirectoryName(Doc.Name); } catch (System.Exception) { folder = null; }
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            string path = Path.Combine(folder, name + ".dwg");
+            foreach (Document open in Autodesk.AutoCAD.ApplicationServices.Core.Application.DocumentManager)
+                if (string.Equals(open.Name, path, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"'{name}.dwg'가 이미 열려 있습니다. 다른 이름을 쓰세요");
+            if (File.Exists(path) && !overwrite)
+                throw new InvalidOperationException($"같은 이름 파일이 이미 있습니다: {path}. 덮어쓸지 사용자에게 물어보세요");
+
+            using (var db = new Database(true, true))
+            {
+                db.Measurement = MeasurementValue.Metric;   // mm 도면
+                db.Insunits = UnitsValue.Millimeters;
+                if (copy.Furniture.Count > 0)
+                {
+                    var br = copy.Build(Tools.Rules);
+                    var keep = HostApplicationServices.WorkingDatabase;
+                    try
+                    {
+                        HostApplicationServices.WorkingDatabase = db;   // 글자 정렬·치수 스타일이 새 도면 기준으로 계산되게
+                        using (var tr = db.TransactionManager.StartTransaction())
+                        {
+                            new Drawer(db, tr).Draw(br.Drawing);
+                            ProjectStore.Save(db, tr, copy);
+                            tr.Commit();
+                        }
+                    }
+                    finally { HostApplicationServices.WorkingDatabase = keep; }
+                }
+                try { db.SaveAs(path, DwgVersion.Current); }
+                catch (Autodesk.AutoCAD.Runtime.Exception e) { throw new InvalidOperationException("저장하지 못했습니다: " + e.Message); }
+            }
+            Tools.AfterRun = () =>
+            {
+                var nd = Autodesk.AutoCAD.ApplicationServices.Core.Application.DocumentManager.Open(path, false);
+                if (copy.Furniture.Count > 0) nd.SendStringToExecute("._ZOOM _E ", true, false, false);
+            };
+            return path;
         }
 
         private static Pt P2(Point3d p) => new Pt(p.X, p.Y);

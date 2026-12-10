@@ -14,6 +14,9 @@ namespace AiCad.Ui
     {
         private readonly Label title = new Label();
         private readonly StatusLine status = new StatusLine();
+        private readonly Label usage = new Label();
+        private readonly PillButton mic = new PillButton("🎤 말하기");
+        private readonly ToolTip tips = new ToolTip();
         private readonly PillButton settingsBtn = new PillButton("⚙ 설정");
         private readonly PillButton undoBtn = new PillButton("↶ 되돌리기");
         private readonly PillButton cutlistBtn = new PillButton("▦ 재단표");
@@ -55,21 +58,27 @@ namespace AiCad.Ui
             DoubleBuffered = true;
 
             // ---------- 위: 제목 · 상태 · 버튼 ----------
-            var header = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = Theme.Bg, Padding = new Padding(12, 10, 12, 6) };
+            var header = new Panel { Dock = DockStyle.Top, Height = 126, BackColor = Theme.Bg, Padding = new Padding(12, 10, 12, 6) };
             title.Text = Theme.Brand; title.Font = Theme.Title; title.ForeColor = Theme.Text; title.AutoSize = true; title.Location = new Point(12, 10);
             settingsBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             settingsBtn.Click += (s, e) => OpenSettings();
             status.Location = new Point(12, 38); status.Height = 20;
-            var actions = new FlowLayoutPanel { Location = new Point(12, 64), Height = 34, BackColor = Theme.Bg, WrapContents = false };
+            // 남은 사용량 (구독 한도 / 콘솔 링크) — 누르면 사용량 페이지
+            usage.Location = new Point(26, 60); usage.Height = 18; usage.AutoSize = false; usage.AutoEllipsis = true;
+            usage.Font = Theme.Small; usage.ForeColor = Theme.AccentHover; usage.BackColor = Theme.Bg; usage.Cursor = Cursors.Hand;
+            usage.Click += (s, e) => OpenUsagePage();
+            tips.SetToolTip(usage, "눌러서 사용량 페이지 열기");
+            var actions = new FlowLayoutPanel { Location = new Point(12, 86), Height = 34, BackColor = Theme.Bg, WrapContents = false };
             undoBtn.Click += (s, e) => DoUndo();
             cutlistBtn.Click += (s, e) => ShowCutlist();
             newBtn.Click += (s, e) => NewChat();
             actions.Controls.AddRange(new Control[] { undoBtn, cutlistBtn, newBtn });
-            header.Controls.AddRange(new Control[] { title, settingsBtn, status, actions });
+            header.Controls.AddRange(new Control[] { title, settingsBtn, status, usage, actions });
             header.Resize += (s, e) =>
             {
                 settingsBtn.Location = new Point(header.Width - settingsBtn.Width - 12, 8);
                 status.Width = header.Width - 24;
+                usage.Width = header.Width - 38;
                 actions.Width = header.Width - 24;
             };
             var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
@@ -88,12 +97,15 @@ namespace AiCad.Ui
             input.Box.KeyDown += OnInputKey;
             var sendRow = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Theme.Bg };
             hint.Text = "Enter 보내기 · Shift+Enter 줄바꿈"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
-            hint.AutoSize = true; hint.Location = new Point(2, 9);
+            hint.AutoSize = true; hint.Location = new Point(mic.Width + 8, 9);
+            mic.Location = new Point(0, 4);
+            mic.Click += (s, e) => StartVoice();
+            tips.SetToolTip(mic, "Windows 음성 입력(Win+H)으로 말하면 입력창에 글자가 들어가요");
             send.Anchor = stop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             send.Click += (s, e) => Run(input.Box.Text);
             stop.Click += (s, e) => cts?.Cancel();
             stop.Visible = false;
-            sendRow.Controls.AddRange(new Control[] { hint, send, stop });
+            sendRow.Controls.AddRange(new Control[] { mic, hint, send, stop });
             sendRow.Resize += (s, e) =>
             {
                 send.Location = new Point(sendRow.Width - send.Width, 4);
@@ -146,8 +158,67 @@ namespace AiCad.Ui
             else if (session == null) status.Set(Theme.Muted, ai + " · 열린 도면 없음");
             else if (busy) status.Set(Theme.Accent, ai + " · 작업 중…");
             else status.Set(Theme.Ok, $"{ai} · 가구 {session.Tools.Project.Furniture.Count}개" + CostText());
+            UpdateUsage();
             undoBtn.Enabled = session != null && session.UndoStack.Count > 0 && !busy;
             cutlistBtn.Enabled = newBtn.Enabled = session != null && !busy;
+        }
+
+        // ---------------- 남은 사용량 ----------------
+        private void UpdateUsage()
+        {
+            string p = AiSettings.Provider;
+            if (p == AiSettings.ClaudeCode)
+            {
+                var li = (session?.Assistant.Provider as ClaudeCodeProvider)?.LastLimit;
+                usage.Text = "📊 " + (li != null ? li.Text() : "구독 남은 사용량 — 눌러서 claude.ai에서 확인") + " ›";
+                usage.ForeColor = li != null && (li.Status ?? "").Contains("warning") ? Theme.Warn
+                                : li != null && li.Status == "rejected" ? Theme.ErrorText : Theme.AccentHover;
+            }
+            else
+            {
+                usage.Text = p == AiSettings.OpenAI ? "📊 OpenAI 잔액·사용량 — 눌러서 확인 ›" : "📊 API 크레딧 잔액 — 눌러서 Anthropic 콘솔에서 확인 ›";
+                usage.ForeColor = Theme.AccentHover;
+            }
+        }
+
+        private static void OpenUsagePage()
+        {
+            string p = AiSettings.Provider;
+            string url = p == AiSettings.ClaudeCode ? "https://claude.ai/settings/usage"
+                       : p == AiSettings.OpenAI ? "https://platform.openai.com/usage"
+                       : "https://console.anthropic.com/settings/billing";
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { }
+        }
+
+        // ---------------- 말로 입력 ----------------
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        /// <summary>입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다. 말한 내용이 입력창에 글자로 들어온다.</summary>
+        private void StartVoice()
+        {
+            input.Box.Focus();
+            input.Box.SelectionStart = input.Box.TextLength;
+            var t = new System.Windows.Forms.Timer { Interval = 150 };
+            t.Tick += (s, e) =>
+            {
+                t.Stop(); t.Dispose();
+                const byte VK_LWIN = 0x5B, VK_H = 0x48; const uint UP = 0x0002;
+                try
+                {
+                    keybd_event(VK_LWIN, 0, 0, UIntPtr.Zero);
+                    keybd_event(VK_H, 0, 0, UIntPtr.Zero);
+                    keybd_event(VK_H, 0, UP, UIntPtr.Zero);
+                    keybd_event(VK_LWIN, 0, UP, UIntPtr.Zero);
+                }
+                catch (Exception) { Note("error", "음성 입력을 켜지 못했어요. 입력창을 누른 뒤 키보드에서 Windows 키 + H를 눌러 보세요."); }
+            };
+            t.Start();
+            if (Settings.Get("voice_hint_shown") != "1")
+            {
+                Settings.Set("voice_hint_shown", "1");
+                Note("info", "🎤 말하면 입력창에 글자가 들어가요. 다 말한 뒤 Enter를 누르세요.\n처음이면 Windows 설정 > 시간 및 언어 > 음성에서 한국어 음성 인식을 켜야 할 수 있어요.");
+            }
         }
 
         /// <summary>상태 줄 비용: 이번 요청 · 이 도면 누적 (Claude만 원 단위, 그 외는 토큰 수)</summary>
@@ -155,7 +226,7 @@ namespace AiCad.Ui
         {
             var a = session?.Assistant;
             if (a == null || a.TotalUsage.Calls == 0) return "";
-            if (a.Provider is ClaudeCodeProvider) return " · 구독 사용량에서 차감";
+            if (a.Provider is ClaudeCodeProvider) return "";   // 구독은 아래 줄에 남은 한도로 표시
             string last = Pricing.Text(Pricing.Krw(a.Provider, a.LastUsage));
             string total = Pricing.Text(Pricing.Krw(a.Provider, a.TotalUsage));
             if (last == null) return $" · 이번 {a.LastUsage.Input + a.LastUsage.CacheRead + a.LastUsage.Output:#,##0} 토큰";
@@ -251,6 +322,14 @@ namespace AiCad.Ui
                 cts.Dispose(); cts = null;
                 SetBusy(false);
                 input.Box.Focus();
+                // 요청이 끝난 뒤 할 일 (새 도면 열기 등) — 열리면 도우미가 새 도면으로 넘어간다
+                var after = session.Tools.AfterRun;
+                session.Tools.AfterRun = null;
+                if (after != null)
+                {
+                    try { after(); }
+                    catch (Exception ex) { Note("error", "새 도면을 열지 못했습니다: " + ex.Message); }
+                }
             }
         }
 
