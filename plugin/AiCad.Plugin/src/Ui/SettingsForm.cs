@@ -30,6 +30,7 @@ namespace AiCad.Ui
         private readonly Label keyState = new Label();
         private readonly PillButton test = new PillButton("연결 테스트");
         private readonly Label testResult = new Label();
+        private readonly FlowLayoutPanel presets = new FlowLayoutPanel();
 
         public SettingsForm()
         {
@@ -38,12 +39,12 @@ namespace AiCad.Ui
                 new ProviderInfo
                 {
                     Id = AiSettings.Claude, Name = "Claude", Company = "  Anthropic", DefaultModel = ClaudeProvider.DefaultModel,
-                    Desc = "도구 호출이 안정적이라 도면 수정에 잘 맞아요", KeyUrl = "https://console.anthropic.com/settings/keys", KeyHint = "sk-ant-…",
+                    Desc = "도면 수정에 잘 맞아요 (추천)", KeyUrl = "https://console.anthropic.com/settings/keys", KeyHint = "sk-ant-…",
                 },
                 new ProviderInfo
                 {
                     Id = AiSettings.OpenAI, Name = "OpenAI", Company = "  ChatGPT", DefaultModel = OpenAiProvider.DefaultModel,
-                    Desc = "ChatGPT를 만든 회사의 API를 써요", KeyUrl = "https://platform.openai.com/api-keys", KeyHint = "sk-…",
+                    Desc = "ChatGPT 회사의 API", KeyUrl = "https://platform.openai.com/api-keys", KeyHint = "sk-…",
                 },
             };
             foreach (var p in providers) { p.Model = AiSettings.Model(p.Id); p.HasSavedKey = AiSettings.HasKey(p.Id); p.Key = ""; }
@@ -56,28 +57,29 @@ namespace AiCad.Ui
             MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(480, 540);
+            ClientSize = new Size(480, 610);
 
             int x = 22, w = 436, y = 18;
             var title = new Label { Text = "AI 연결 설정", Font = Theme.Title, ForeColor = Theme.Text, AutoSize = true, Location = new Point(x, y) };
             var sub = new Label
             {
-                Text = "사용할 AI를 고르고 API 키를 넣어 주세요. 요금은 각 AI 회사 계정으로 청구돼요.",
-                Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = false, Location = new Point(x, y + 30), Size = new Size(w, 20),
+                Text = "사용할 AI를 고르고 API 키를 넣어 주세요.\n요금은 각 AI 회사 계정으로 쓴 만큼 청구돼요.",
+                Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = false, Location = new Point(x, y + 30), Size = new Size(w, 36),
             };
-            y += 62;
+            y += 76;
 
             int cw = (w - 10) / 2;
-            claudeCard = new ProviderCard(providers[0]) { Location = new Point(x, y), Size = new Size(cw, 84) };
-            openaiCard = new ProviderCard(providers[1]) { Location = new Point(x + cw + 10, y), Size = new Size(cw, 84) };
+            claudeCard = new ProviderCard(providers[0]) { Location = new Point(x, y), Size = new Size(cw, 74) };
+            openaiCard = new ProviderCard(providers[1]) { Location = new Point(x + cw + 10, y), Size = new Size(cw, 74) };
             claudeCard.Click += (s, e) => Select(providers[0]);
             openaiCard.Click += (s, e) => Select(providers[1]);
-            y += 102;
+            y += 90;
 
             fieldsTitle.Font = Theme.Bold; fieldsTitle.ForeColor = Theme.Text; fieldsTitle.AutoSize = true; fieldsTitle.Location = new Point(x, y);
             y += 32;
             var keyLabel = Caption("API 키", x, y);
-            keyState.Font = Theme.Small; keyState.AutoSize = true; keyState.Location = new Point(x + 48, y);
+            keyState.Font = Theme.Small; keyState.AutoSize = true;
+            keyState.Location = new Point(x + TextRenderer.MeasureText("API 키", Theme.Small).Width + 8, y);
             y += 22;
             key.Location = new Point(x, y); key.Size = new Size(w, 38);
             y += 44;
@@ -88,7 +90,15 @@ namespace AiCad.Ui
             var modelLabel = Caption("모델 (비워 두면 기본값)", x, y);
             y += 22;
             model.Location = new Point(x, y); model.Size = new Size(w, 38);
-            y += 54;
+            y += 44;
+            presets.Location = new Point(x, y); presets.Size = new Size(w, 32); presets.BackColor = Theme.Bg; presets.WrapContents = false;
+            foreach (var pr in new[] { new[] { "Haiku · 아주 저렴", "claude-haiku-5-5" }, new[] { "Sonnet · 기본", "" }, new[] { "Opus · 고급(2배)", "claude-opus-5-5" } })
+            {
+                var b = new PillButton(pr[0]); string m = pr[1];
+                b.Click += (s2, e2) => { model.Value = m; ShowResult(Theme.Muted, m.Length == 0 ? "기본 모델(Sonnet)을 써요." : $"{m} 모델을 써요."); };
+                presets.Controls.Add(b);
+            }
+            y += 42;
 
             test.Location = new Point(x, y);
             test.Click += async (s, e) => await TestAsync();
@@ -110,7 +120,7 @@ namespace AiCad.Ui
             save.Click += (s, e) => { SaveAll(); DialogResult = DialogResult.OK; Close(); };
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
 
-            Controls.AddRange(new Control[] { title, sub, claudeCard, openaiCard, fieldsTitle, keyLabel, keyState, key, keyLink, modelLabel, model, test, testResult, line, note, save, cancel });
+            Controls.AddRange(new Control[] { title, sub, claudeCard, openaiCard, fieldsTitle, keyLabel, keyState, key, keyLink, modelLabel, model, presets, test, testResult, line, note, save, cancel });
             KeyPreview = true;
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
 
@@ -141,6 +151,7 @@ namespace AiCad.Ui
             keyState.Text = p.HasSavedKey ? "✓ 저장됨" : "· 아직 없음";
             keyState.ForeColor = p.HasSavedKey ? Theme.Ok : Theme.Warn;
             keyLink.Text = $"API 키 발급받기 → {new Uri(p.KeyUrl).Host}";
+            presets.Visible = p.Id == AiSettings.Claude;
             testResult.Text = "";
         }
 
@@ -168,7 +179,7 @@ namespace AiCad.Ui
             {
                 using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40)))
                 {
-                    await prov.SendAsync("연결 확인용 요청이다. '확인'이라고만 답해라.",
+                    await prov.SendAsync(new SystemPrompt("연결 확인용 요청이다. '확인'이라고만 답해라."),
                                          new List<ChatMessage> { ChatMessage.User("연결 확인") }, new List<ToolDef>(), cts.Token);
                 }
                 ShowResult(Theme.Ok, $"✓ 연결됐어요 ({prov.Model})\n저장을 누르면 바로 쓸 수 있어요.");

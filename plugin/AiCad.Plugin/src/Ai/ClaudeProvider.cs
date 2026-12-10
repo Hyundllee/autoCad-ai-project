@@ -63,18 +63,46 @@ namespace AiCad.Ai
             return msgs;
         }
 
-        public Dictionary<string, object> BuildRequest(string system, IList<ChatMessage> history, IList<ToolDef> tools)
+        private static Dictionary<string, object> Ephemeral() => new Dictionary<string, object> { { "type", "ephemeral" } };
+
+        /// <summary>
+        /// 프롬프트 캐싱: 도구 설명 → 고정 안내문 → 대화 순서로 캐시 표시를 붙인다 (최대 3곳).
+        /// 같은 앞부분은 다음 요청에서 기본 입력 가격의 일부만 내고 다시 읽는다.
+        /// </summary>
+        public Dictionary<string, object> BuildRequest(SystemPrompt system, IList<ChatMessage> history, IList<ToolDef> tools)
         {
+            var sys = new List<object>
+            {
+                new Dictionary<string, object> { { "type", "text" }, { "text", system.Static }, { "cache_control", Ephemeral() } },
+            };
+            if (!string.IsNullOrEmpty(system.Dynamic))
+                sys.Add(new Dictionary<string, object> { { "type", "text" }, { "text", system.Dynamic } });
+
+            var msgs = ToMessages(history);
+            // 마지막 메시지에 캐시 표시: 도구를 여러 번 주고받을 때 앞 대화를 싸게 다시 읽는다
+            if (msgs.Count > 0 && msgs[msgs.Count - 1] is Dictionary<string, object> last)
+            {
+                if (last["content"] is string text)
+                    last["content"] = new List<object> { new Dictionary<string, object> { { "type", "text" }, { "text", text }, { "cache_control", Ephemeral() } } };
+                else if (last["content"] is List<object> blocks && blocks.Count > 0 && blocks[blocks.Count - 1] is Dictionary<string, object> lb)
+                    lb["cache_control"] = Ephemeral();
+            }
+
             var req = new Dictionary<string, object>
             {
                 { "model", Model },
                 { "max_tokens", 4096 },
-                { "system", system },
-                { "messages", ToMessages(history) },
+                { "system", sys },
+                { "messages", msgs },
             };
             // 도구가 없으면(연결 테스트 등) tools 항목을 아예 보내지 않는다
-            if (tools.Count > 0) req["tools"] = tools.Select(t => (object)new Dictionary<string, object>
+            if (tools.Count > 0)
+            {
+                var list = tools.Select(t => (object)new Dictionary<string, object>
                     { { "name", t.Name }, { "description", t.Description }, { "input_schema", t.Schema } }).ToList();
+                ((Dictionary<string, object>)list[list.Count - 1])["cache_control"] = Ephemeral();
+                req["tools"] = list;
+            }
             return req;
         }
 
@@ -101,13 +129,15 @@ namespace AiCad.Ai
             r.Text = text.ToString();
             if (d.TryGetValue("usage", out object u) && u is Dictionary<string, object> ud)
             {
-                if (ud.TryGetValue("input_tokens", out object it)) r.InputTokens = (int)Convert.ToDouble(it);
-                if (ud.TryGetValue("output_tokens", out object ot)) r.OutputTokens = (int)Convert.ToDouble(ot);
+                if (ud.TryGetValue("input_tokens", out object it) && it != null) r.InputTokens = (int)Convert.ToDouble(it);
+                if (ud.TryGetValue("output_tokens", out object ot) && ot != null) r.OutputTokens = (int)Convert.ToDouble(ot);
+                if (ud.TryGetValue("cache_read_input_tokens", out object cr) && cr != null) r.CacheRead = (int)Convert.ToDouble(cr);
+                if (ud.TryGetValue("cache_creation_input_tokens", out object cw) && cw != null) r.CacheWrite = (int)Convert.ToDouble(cw);
             }
             return r;
         }
 
-        public async Task<AiReply> SendAsync(string system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct)
+        public async Task<AiReply> SendAsync(SystemPrompt system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(apiKey)) throw new AiError("[Claude] API 키가 없습니다. 설정에서 Anthropic API 키를 넣어 주세요");
             var req = new HttpRequestMessage(HttpMethod.Post, BaseUrl.TrimEnd('/') + "/v1/messages")

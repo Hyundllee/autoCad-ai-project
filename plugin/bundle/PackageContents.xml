@@ -9,7 +9,7 @@
 <ApplicationPackage
     SchemaVersion="1.0"
     AutodeskProduct="AutoCAD"
-    AppVersion="0.3.1"
+    AppVersion="0.3.2"
     ProductType="Application"
     Name="MOA CAD AI 도우미"
     Description="MOA CAD AI 도우미 — 말로 요청하면 가구 도면을 그리고 고쳐주는 AutoCAD 플러그인"

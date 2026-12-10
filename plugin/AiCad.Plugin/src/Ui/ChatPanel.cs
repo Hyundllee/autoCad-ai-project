@@ -145,9 +145,20 @@ namespace AiCad.Ui
             if (!hasKey) status.Set(Theme.Warn, ai + " · API 키 없음 — [⚙ 설정]에서 입력");
             else if (session == null) status.Set(Theme.Muted, ai + " · 열린 도면 없음");
             else if (busy) status.Set(Theme.Accent, ai + " · 작업 중…");
-            else status.Set(Theme.Ok, $"{ai} · 가구 {session.Tools.Project.Furniture.Count}개");
+            else status.Set(Theme.Ok, $"{ai} · 가구 {session.Tools.Project.Furniture.Count}개" + CostText());
             undoBtn.Enabled = session != null && session.UndoStack.Count > 0 && !busy;
             cutlistBtn.Enabled = newBtn.Enabled = session != null && !busy;
+        }
+
+        /// <summary>상태 줄 비용: 이번 요청 · 이 도면 누적 (Claude만 원 단위, 그 외는 토큰 수)</summary>
+        private string CostText()
+        {
+            var a = session?.Assistant;
+            if (a == null || a.TotalUsage.Calls == 0) return "";
+            string last = Pricing.Text(Pricing.Krw(a.Provider, a.LastUsage));
+            string total = Pricing.Text(Pricing.Krw(a.Provider, a.TotalUsage));
+            if (last == null) return $" · 이번 {a.LastUsage.Input + a.LastUsage.CacheRead + a.LastUsage.Output:#,##0} 토큰";
+            return $" · 이번 {last} · 누적 {total}";
         }
 
         // ---------------- 표시 ----------------

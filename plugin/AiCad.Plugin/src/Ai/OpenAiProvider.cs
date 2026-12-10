@@ -51,12 +51,13 @@ namespace AiCad.Ai
             return input;
         }
 
-        public Dictionary<string, object> BuildRequest(string system, IList<ChatMessage> history, IList<ToolDef> tools)
+        /// <summary>OpenAI는 앞부분이 같으면 자동으로 캐시한다 → 고정 안내문을 앞에, 바뀌는 가구 목록을 뒤에 둔다</summary>
+        public Dictionary<string, object> BuildRequest(SystemPrompt system, IList<ChatMessage> history, IList<ToolDef> tools)
         {
             var req = new Dictionary<string, object>
             {
                 { "model", Model },
-                { "instructions", system },
+                { "instructions", system.Combined },
                 { "input", ToInput(history) },
                 { "max_output_tokens", 8192 },
             };
@@ -100,15 +101,19 @@ namespace AiCad.Ai
             r.Text = text.ToString();
             if (d.TryGetValue("usage", out object u) && u is Dictionary<string, object> ud)
             {
-                if (ud.TryGetValue("input_tokens", out object i)) r.InputTokens = (int)Convert.ToDouble(i);
-                if (ud.TryGetValue("output_tokens", out object o)) r.OutputTokens = (int)Convert.ToDouble(o);
+                int input = ud.TryGetValue("input_tokens", out object i) && i != null ? (int)Convert.ToDouble(i) : 0;
+                int cached = ud.TryGetValue("input_tokens_details", out object det) && det is Dictionary<string, object> dd &&
+                             dd.TryGetValue("cached_tokens", out object ct) && ct != null ? (int)Convert.ToDouble(ct) : 0;
+                r.InputTokens = Math.Max(0, input - cached);   // OpenAI의 input_tokens는 캐시분 포함
+                r.CacheRead = cached;
+                if (ud.TryGetValue("output_tokens", out object o) && o != null) r.OutputTokens = (int)Convert.ToDouble(o);
             }
             if (r.StopReason == "incomplete" && r.Calls.Count == 0 && r.Text.Length == 0)
                 throw new AiError("[OpenAI] 응답이 중간에 끊겼습니다 (출력 길이 한도). 요청을 나눠서 다시 시도하세요");
             return r;
         }
 
-        public async Task<AiReply> SendAsync(string system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct)
+        public async Task<AiReply> SendAsync(SystemPrompt system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(apiKey)) throw new AiError("[OpenAI] API 키가 없습니다. 설정에서 OpenAI API 키를 넣어 주세요");
             var req = new HttpRequestMessage(HttpMethod.Post, BaseUrl.TrimEnd('/') + "/v1/responses")

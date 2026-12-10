@@ -16,11 +16,15 @@ namespace AiCad.Ai
     public sealed class Assistant
     {
         public const int MaxSteps = 12;
+        /// <summary>AI에게 보내는 최근 대화 수 (사용자 글 기준). 오래된 대화는 빼서 비용을 줄인다.</summary>
+        public int MaxTurns = 6;
 
         public IAiProvider Provider;
         public readonly DrawingTools Tools;
         public readonly List<ChatMessage> History = new List<ChatMessage>();
         public int InputTokens, OutputTokens;
+        /// <summary>마지막 요청에 쓴 토큰, 이 대화 전체에 쓴 토큰</summary>
+        public Usage LastUsage = new Usage(), TotalUsage = new Usage();
 
         /// <summary>화면에 보여줄 진행 상황: (종류, 내용). 종류: assistant | tool | error</summary>
         public Action<string, string> OnEvent;
@@ -33,29 +37,64 @@ namespace AiCad.Ai
 
         public void Reset() => History.Clear();
 
-        public string SystemPrompt()
+        /// <summary>매번 같은 부분 (캐시됨): 역할, 일하는 방식, 작도 규칙</summary>
+        public string StaticPrompt()
         {
             var R = Tools.Rules;
             var sb = new StringBuilder();
-            sb.Append("너는 'MOA CAD AI 도우미'다. 오토캐드 안에서 일하는 가구 제작 도면 도우미다. 사용자는 붙박이장·여닫이장 같은 가구 도면을 그리는 실무자다.\n\n");
+            sb.Append("너는 'MOA CAD AI 도우미'다. 오토캐드 안에서 가구 제작 도면(붙박이장·여닫이장 등)을 그리고 고치는 도우미다.\n\n");
             sb.Append("## 일하는 방식\n");
-            sb.Append("- 도면은 반드시 도구로만 바꾼다. 좌표나 치수를 직접 계산해서 말하지 말고, 가구 사양 값만 정해서 도구에 넘긴다. 치수 계산과 작도 규칙은 도면 엔진이 처리한다.\n");
-            sb.Append("- 벽 사이 폭, 높이, 깊이, 통 수처럼 꼭 필요한 값이 빠졌으면 추측하지 말고 짧게 물어본다. 기본값이 있는 항목은 물어보지 않고 기본값을 쓴다.\n");
-            sb.Append("- 기존 가구를 고칠 때는 list_furniture로 현재 사양을 먼저 확인하고 update_furniture를 쓴다.\n");
-            sb.Append("- 도구가 ok:false를 돌려주면 도면은 바뀌지 않은 것이다. 오류를 읽고 값을 고쳐 다시 시도하거나 사용자에게 물어본다.\n");
-            sb.Append("- 가구를 지우는 건 사용자가 분명히 원할 때만 한다.\n");
-            sb.Append("- 단위는 mm. 답은 한국어로 짧게: 무엇을 바꿨는지, 계산된 주요 치수(통 폭, 하부장·상부장 높이 등), 확인이 필요한 점.\n");
-            sb.Append("- 답은 채팅 말풍선에 그대로 보인다. 마크다운 기호(**, #, 표)를 쓰지 말고 짧은 문장과 '- ' 목록만 쓴다. 재단표 전체는 패널의 [재단표] 버튼으로 볼 수 있다고 안내한다.\n");
-            sb.Append("- 도면에 반영된 변경은 패널의 [되돌리기] 버튼으로 취소할 수 있다고 필요할 때 알려준다.\n\n");
-            sb.Append("## 이 사무소의 작도 규칙 (엔진이 자동 적용)\n");
-            sb.Append($"- 몸통 판 두께 {Num(R.N("material.panel_t"))}T, 도어 두께 {Num(R.N("door.thickness"))}T\n");
-            sb.Append($"- 몸통만 바닥에서 {Num(R.N("clearance.carcass_floor"))} 띄움, 도어는 바닥 {Num(R.N("clearance.door_floor"))}·천장 {Num(R.N("clearance.door_ceiling"))} 띄움\n");
-            sb.Append($"- 장 높이는 {Num(R.N("rounding.height_split_unit"))} 단위로 분절, EQ 가로 분할은 정수로 나누고 나머지는 한 칸에 몰기\n");
-            sb.Append($"- 서랍은 도어 위 손 넣는 공간 {Num(R.N("drawer.hand_space"))} + 몸통 두께 선반, 서랍 양옆 마감재 {Num(R.N("drawer.side_filler"))}\n");
-            sb.Append("- 상하 분절 경계는 판 2장, 장 한통 높이 치수는 바닥판·천판 포함\n\n");
-            sb.Append("## 지금 도면의 가구 목록\n");
-            sb.Append(Tools.Project.Furniture.Count == 0 ? "(아직 없음)\n" : MiniJson.Serialize(Tools.Project.ToDict()) + "\n");
+            sb.Append("- 도면은 도구로만 바꾼다. 좌표·치수를 직접 계산하지 말고 가구 사양 값만 정해서 넘긴다. 계산과 작도 규칙은 도면 엔진이 처리한다.\n");
+            sb.Append("- 벽 사이 폭·높이·깊이·통 수처럼 꼭 필요한 값이 빠졌으면 추측하지 말고 짧게 묻는다. 기본값이 있는 항목은 묻지 않는다.\n");
+            sb.Append("- 지금 도면의 가구 목록과 계산 결과는 아래 '지금 도면' 부분에 이미 있다. list_furniture는 사용자가 도면을 직접 바꿨다고 할 때만 부른다.\n");
+            sb.Append("- 기존 가구는 update_furniture로 바꿀 항목만 넘긴다. 여러 가구를 바꿀 땐 도구를 한 번에 여러 개 불러도 된다.\n");
+            sb.Append("- 도구가 ok:false면 도면은 바뀌지 않은 것이다. 오류를 읽고 값을 고쳐 다시 하거나 사용자에게 묻는다.\n");
+            sb.Append("- 가구 삭제는 사용자가 분명히 원할 때만.\n");
+            sb.Append("- 답은 채팅 말풍선에 보인다. 한국어로 2~4줄: 무엇을 바꿨는지, 주요 치수, 확인할 점. 마크다운 기호(**, #, 표) 없이 짧은 문장과 '- ' 목록만.\n");
+            sb.Append("- 재단표 전체는 패널의 [재단표] 버튼, 취소는 [되돌리기] 버튼으로 할 수 있다고 필요할 때 안내한다.\n\n");
+            sb.Append("## 작도 규칙 (엔진이 자동 적용)\n");
+            sb.Append($"- 몸통 {Num(R.N("material.panel_t"))}T, 도어 {Num(R.N("door.thickness"))}T\n");
+            sb.Append($"- 몸통만 바닥에서 {Num(R.N("clearance.carcass_floor"))} 띄움, 도어는 바닥 {Num(R.N("clearance.door_floor"))}·천장 {Num(R.N("clearance.door_ceiling"))}\n");
+            sb.Append($"- 장 높이 {Num(R.N("rounding.height_split_unit"))} 단위 분절, EQ 가로 분할은 정수 + 나머지 한 칸에\n");
+            sb.Append($"- 서랍: 손 넣는 공간 {Num(R.N("drawer.hand_space"))} + 몸통 두께 선반, 양옆 마감재 {Num(R.N("drawer.side_filler"))}\n");
+            sb.Append("- 상하 분절 경계는 판 2장, 장 높이 치수는 바닥판·천판 포함\n");
             return sb.ToString();
+        }
+
+        /// <summary>매번 바뀌는 부분: 지금 도면의 가구 사양과 계산 결과 (짧게)</summary>
+        public string DynamicPrompt()
+        {
+            var p = Tools.Project;
+            var sb = new StringBuilder("## 지금 도면\n");
+            if (p.Furniture.Count == 0) { sb.Append("(가구 없음)\n"); return sb.ToString(); }
+            BuildResult br = null;
+            try { br = p.Build(Tools.Rules); } catch (SpecError) { }
+            for (int i = 0; i < p.Furniture.Count; i++)
+            {
+                sb.Append("- ").Append(MiniJson.Serialize(p.Furniture[i]));
+                if (br != null && i < br.Info.Count)
+                {
+                    var info = new Dictionary<string, object>(br.Info[i]);
+                    info.Remove("id");
+                    sb.Append(" → 계산: ").Append(MiniJson.Serialize(info));
+                }
+                sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        public SystemPrompt Prompt() => new SystemPrompt(StaticPrompt(), DynamicPrompt());
+
+        /// <summary>최근 MaxTurns개의 사용자 글부터 보낸다 (도구 호출·결과 짝은 깨지지 않게 사용자 글 경계에서 자름)</summary>
+        public List<ChatMessage> RecentHistory()
+        {
+            int users = 0;
+            for (int i = History.Count - 1; i >= 0; i--)
+            {
+                if (History[i].Role != "user") continue;
+                if (++users == MaxTurns) return History.GetRange(i, History.Count - i);
+            }
+            return History;
         }
 
         private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
@@ -65,14 +104,16 @@ namespace AiCad.Ai
         {
             bool anyChange = false;
             int start = History.Count;
+            LastUsage = new Usage();
             History.Add(ChatMessage.User(userText));
             try
             {
                 for (int step = 0; step < MaxSteps; step++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var reply = await Provider.SendAsync(SystemPrompt(), History, Tools.Definitions(), ct);
+                    var reply = await Provider.SendAsync(Prompt(), RecentHistory(), Tools.Definitions(), ct);
                     InputTokens += reply.InputTokens; OutputTokens += reply.OutputTokens;
+                    LastUsage.Add(reply); TotalUsage.Add(reply);
                     History.Add(new ChatMessage { Role = "assistant", Text = reply.Text, Calls = reply.Calls });
                     if (!string.IsNullOrWhiteSpace(reply.Text)) OnEvent?.Invoke("assistant", reply.Text.Trim());
                     if (reply.Calls.Count == 0) return anyChange;

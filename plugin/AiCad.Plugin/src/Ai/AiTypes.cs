@@ -39,7 +39,29 @@ namespace AiCad.Ai
         public string Text = "";
         public List<ToolCall> Calls = new List<ToolCall>();
         public string StopReason;
-        public int InputTokens, OutputTokens;
+        /// <summary>InputTokens = 캐시에 없던 입력, CacheRead = 캐시에서 싸게 읽은 입력, CacheWrite = 이번에 캐시에 저장한 입력</summary>
+        public int InputTokens, OutputTokens, CacheRead, CacheWrite;
+    }
+
+    /// <summary>
+    /// 시스템 안내문. Static(작도 규칙·일하는 방식)은 매번 같아서 캐시해 두고 싸게 다시 읽고,
+    /// Dynamic(지금 도면의 가구 목록)만 매번 새로 보낸다.
+    /// </summary>
+    public sealed class SystemPrompt
+    {
+        public string Static = "";
+        public string Dynamic = "";
+        public SystemPrompt() { }
+        public SystemPrompt(string stat, string dyn = "") { Static = stat ?? ""; Dynamic = dyn ?? ""; }
+        public string Combined => string.IsNullOrEmpty(Dynamic) ? Static : Static + "\n\n" + Dynamic;
+    }
+
+    /// <summary>요청 한 번(사용자 글 하나)에 쓴 토큰 합계</summary>
+    public sealed class Usage
+    {
+        public int Input, Output, CacheRead, CacheWrite, Calls;
+        public void Add(AiReply r) { Input += r.InputTokens; Output += r.OutputTokens; CacheRead += r.CacheRead; CacheWrite += r.CacheWrite; Calls++; }
+        public void Add(Usage u) { Input += u.Input; Output += u.Output; CacheRead += u.CacheRead; CacheWrite += u.CacheWrite; Calls += u.Calls; }
     }
 
     /// <summary>AI 회사 연결 (Claude, OpenAI …)</summary>
@@ -47,7 +69,7 @@ namespace AiCad.Ai
     {
         string DisplayName { get; }
         string Model { get; }
-        Task<AiReply> SendAsync(string system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct);
+        Task<AiReply> SendAsync(SystemPrompt system, IList<ChatMessage> history, IList<ToolDef> tools, CancellationToken ct);
     }
 
     /// <summary>사용자에게 보여줄 AI 연결 오류 (한글)</summary>
