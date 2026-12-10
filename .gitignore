@@ -6,3 +6,5 @@ bin/
 obj/
 *.user
 .vs/
+plugin/tests/AiCheck/report.json
+plugin/tests/AiCheck/stop
