@@ -178,10 +178,21 @@ namespace AiCad
             if (ed == null) return;
             var p = ProjectStore.Load(AcApp.DocumentManager.MdiActiveDocument.Database);
             ed.WriteMessage($"\n[MOA CAD] 플러그인 {Version} / .NET {Environment.Version}" +
-                            $"\n  AI: {(AiSettings.Provider == AiSettings.OpenAI ? "OpenAI" : "Claude")} (API 키 {(AiSettings.HasKey(AiSettings.Provider) ? "있음" : "없음")})" +
+                            $"\n  AI: {(AiSettings.Provider == AiSettings.OpenAI ? "OpenAI API" : AiSettings.Provider == AiSettings.ClaudeCode ? "Claude 구독 (claude -p)" : "Claude API")} ({(AiSettings.Ready(AiSettings.Provider) ? "준비됨" : "설정 필요")})" +
                             $"\n  이 도면의 AI 가구: {(p == null ? 0 : p.Furniture.Count)}개" +
                             $"\n  작도 규칙: {(File.Exists(Rules.UserRulesPath) ? Rules.UserRulesPath : "기본값 (DLL 내장)")}" +
+                            $"\n  기억: {MemoryText()}" +
                             $"\n  마지막 도면 파일: {Settings.LastJson ?? "(없음)"}");
+        }
+
+        private static string MemoryText()
+        {
+            var m = UserMemory.Load();
+            if (m.Notes.Count == 0 && m.Shapes.Count == 0) return "없음";
+            var lines = new System.Text.StringBuilder($"규칙 {m.Notes.Count}개, 내 기호 {m.Shapes.Count}개 ({UserMemory.FilePath})");
+            for (int i = 0; i < m.Notes.Count; i++) lines.Append($"\n    {i + 1}. {m.Notes[i].Text}");
+            foreach (var kv in m.Shapes) lines.Append($"\n    기호: {kv.Value.Label}");
+            return lines.ToString();
         }
 
         private static void DrawFile(string path)

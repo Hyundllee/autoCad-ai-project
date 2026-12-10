@@ -6,6 +6,7 @@ using AiCad.Engine;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
+using Autodesk.AutoCAD.Geometry;
 
 namespace AiCad
 {
@@ -40,7 +41,11 @@ namespace AiCad
         {
             Doc = doc;
             var project = ProjectStore.Load(doc.Database) ?? new Project { Name = Path.GetFileNameWithoutExtension(doc.Name) };
-            Tools = new DrawingTools(project, Rules.Load()) { OnChanged = Apply, GetSelection = SelectedFurniture };
+            Tools = new DrawingTools(project, Rules.Load(), UserMemory.Load())
+            {
+                OnChanged = Apply, GetSelection = SelectedFurniture, CaptureShape = CaptureSelectedShape,
+                ReloadRules = Rules.Load, LoadMemory = UserMemory.Load,
+            };
             Assistant = new Assistant(Ui.AiSettings.Create(), Tools);
         }
 
@@ -49,6 +54,9 @@ namespace AiCad
         {
             var p = ProjectStore.Load(Doc.Database);
             if (p != null) Tools.Project = p;
+            // 다른 도면에서 기억을 바꿨을 수 있으니 기억·규칙도 다시 읽는다
+            Tools.Memory = UserMemory.Load();
+            Tools.Rules = Rules.Load();
         }
 
         /// <summary>설정이 바뀌었으면 AI 연결을 새로 만든다 (대화는 유지)</summary>
@@ -80,6 +88,73 @@ namespace AiCad
             Apply(p, p.Build(Tools.Rules));
             Tools.Project = p;
             return true;
+        }
+
+        /// <summary>
+        /// 도면에서 선택한 선들을 기호 모양으로 (사용자가 직접 그린 선 + AI가 그린 의류). 곡선은 점으로 나눠 폴리선으로 바꾼다.
+        /// 지원: 선, 폴리선, 호, 원, 스플라인, 타원 등 곡선. 글자·해치·치수는 뺀다.
+        /// </summary>
+        public Shape CaptureSelectedShape()
+        {
+            var shape = new Shape();
+            try
+            {
+                var sel = Doc.Editor.SelectImplied();
+                if (sel.Status != PromptStatus.OK || sel.Value == null) return null;
+                using (var tr = Doc.Database.TransactionManager.StartOpenCloseTransaction())
+                {
+                    foreach (ObjectId id in sel.Value.GetObjectIds())
+                    {
+                        if (!(tr.GetObject(id, OpenMode.ForRead) is Curve cv)) continue;
+                        string owner = Drawer.OwnerOf(cv);
+                        if (owner != null && !(Drawer.PartOf(cv) ?? "").Contains("의류")) continue;   // AI가 그린 가구 선은 빼고, AI 의류는 포함
+                        AddCurve(shape, cv);
+                    }
+                    tr.Commit();
+                }
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { return null; }
+            return shape;
+        }
+
+        private static Pt P2(Point3d p) => new Pt(p.X, p.Y);
+
+        private static void AddCurve(Shape shape, Curve cv)
+        {
+            const double Deg = 180.0 / Math.PI;
+            if (cv is Line ln)
+            {
+                shape.Plines.Add(new Shape.PolyPart { Pts = { P2(ln.StartPoint), P2(ln.EndPoint) } });
+                return;
+            }
+            if (cv is Arc arc)
+            {
+                shape.Arcs.Add(new Shape.ArcPart { C = P2(arc.Center), R = arc.Radius, A1 = arc.StartAngle * Deg, A2 = arc.EndAngle * Deg });
+                return;
+            }
+            var part = new Shape.PolyPart { Closed = cv.Closed };
+            if (cv is Polyline pl)
+            {
+                int segs = pl.Closed ? pl.NumberOfVertices : pl.NumberOfVertices - 1;
+                for (int i = 0; i < pl.NumberOfVertices; i++)
+                {
+                    part.Pts.Add(P2(pl.GetPoint3dAt(i)));
+                    if (i < segs && Math.Abs(pl.GetBulgeAt(i)) > 1e-9)          // 휘어진 구간은 8조각으로
+                        for (int k = 1; k < 8; k++) part.Pts.Add(P2(pl.GetPointAtParameter(i + k / 8.0)));
+                }
+            }
+            else
+            {
+                // 원·스플라인·타원 등: 48조각
+                double s = cv.StartParam, e = cv.EndParam;
+                int n = 48;
+                for (int k = 0; k <= n; k++)
+                {
+                    if (cv.Closed && k == n) break;
+                    part.Pts.Add(P2(cv.GetPointAtParameter(s + (e - s) * k / n)));
+                }
+            }
+            if (part.Pts.Count >= 2) shape.Plines.Add(part);
         }
 
         /// <summary>도면에서 선택된 객체 중 AI 가구: 가구 id와 고른 부분들 (몇 번 통, 도어, 선반 …)</summary>

@@ -32,16 +32,27 @@ namespace AiCad.Ai
     public sealed class DrawingTools
     {
         public Project Project;
-        public readonly Rules Rules;
+        public Rules Rules;
+        /// <summary>사용자가 기억하라고 한 규칙·기호 (memory.json)</summary>
+        public UserMemory Memory;
+        /// <summary>기억이 바뀐 뒤 규칙을 다시 읽는 방법 (플러그인: 규칙 파일 + 기억)</summary>
+        public Func<Rules> ReloadRules;
+        /// <summary>도면에서 선택한 선들을 모양으로 (AI 가구가 아닌 것 포함). 없으면 null.</summary>
+        public Func<Shape> CaptureShape;
+        /// <summary>기억 파일을 다시 읽는 방법 (다른 도면에서 바꿨을 수 있음). 시험에서는 그대로.</summary>
+        public Func<UserMemory> LoadMemory;
         /// <summary>가구 목록이 바뀌었을 때 도면을 다시 그리는 콜백 (AutoCAD에서는 Drawer로 그림)</summary>
         public Action<Project, BuildResult> OnChanged;
         /// <summary>도면에서 사용자가 선택한 AI 가구와 부분들 (없으면 null)</summary>
         public Func<List<Picked>> GetSelection;
 
-        public DrawingTools(Project project, Rules rules)
+        public DrawingTools(Project project, Rules rules, UserMemory memory = null)
         {
             Project = project;
             Rules = rules;
+            Memory = memory ?? new UserMemory();
+            ReloadRules = () => { var r = Rules.Default(); Memory.ApplyTo(r); return r; };
+            LoadMemory = () => Memory;
         }
 
         // ---------------- 도구 정의 ----------------
@@ -93,6 +104,48 @@ namespace AiCad.Ai
                 Description = "도면에서 지금 선택된 가구 id와 부분(몇 번 통, 도어 n, 하부장 선반 n, 측판 등). 안내문의 '지금 선택'이 없거나 오래됐을 때만.",
                 Schema = Obj(new Dictionary<string, object>(), new List<object>()),
             });
+            var nums = Rules.AdjustableNumbers();
+            defs.Add(new ToolDef
+            {
+                Name = "remember",
+                Description = "사용자가 '기억해', '앞으로 항상'이라고 한 규칙을 저장 (다음 대화·다른 도면에도 적용). " +
+                              "작도 규칙 숫자를 바꾸는 것이면 rule·value도 넣는다. 바꿀 수 있는 규칙(지금 값): " +
+                              string.Join(", ", nums.Select(kv => $"{kv.Key}={kv.Value.ToString("0.###", CultureInfo.InvariantCulture)}")) +
+                              ". 가구 사양 기본값(예: 서랍 높이 250)은 rule 없이 text만 (다음부터 그 값으로 넣는다).",
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "text", Str("기억할 내용 한 줄 (예: 손잡이 센터는 바닥에서 1000)") },
+                    { "rule", Str("바꿀 작도 규칙 경로 (위 목록에서), 없으면 생략") },
+                    { "value", new Dictionary<string, object> { { "type", "number" }, { "description", "rule의 새 값 (mm)" } } },
+                }, new List<object> { "text" }),
+            });
+            defs.Add(new ToolDef
+            {
+                Name = "forget",
+                Description = "기억한 규칙을 지운다 (안내문의 '기억하라고 한 것' 번호).",
+                Schema = Obj(new Dictionary<string, object> { { "number", new Dictionary<string, object> { { "type", "integer" }, { "description", "지울 번호 (1부터)" } } } },
+                             new List<object> { "number" }),
+            });
+            defs.Add(new ToolDef
+            {
+                Name = "save_symbol",
+                Description = "사용자가 도면에서 직접 그려 선택한 선들을 내 기호로 저장 (예: '이 셔츠 기억해'). 다음부터 그 모양으로 그린다. 종류: " +
+                              string.Join(", ", UserMemory.ShapeKinds.Select(kv => $"{kv.Key}={kv.Value}")),
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "kind", new Dictionary<string, object> { { "type", "string" }, { "enum", UserMemory.ShapeKinds.Keys.Cast<object>().ToList() } } },
+                    { "label", Str("모양 이름 (예: 셔츠, 코트)") },
+                }, new List<object> { "kind" }),
+            });
+            defs.Add(new ToolDef
+            {
+                Name = "reset_symbol",
+                Description = "저장한 내 기호를 지우고 기본 모양으로 되돌린다.",
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "kind", new Dictionary<string, object> { { "type", "string" }, { "enum", UserMemory.ShapeKinds.Keys.Cast<object>().ToList() } } },
+                }, new List<object> { "kind" }),
+            });
             return defs;
         }
 
@@ -115,6 +168,10 @@ namespace AiCad.Ai
                     case "remove_furniture": return Remove(call.Args, out changed);
                     case "get_cutlist": return Cutlist(call.Args);
                     case "get_selection": return Selection();
+                    case "remember": return Remember(call.Args, out changed);
+                    case "forget": return Forget(call.Args, out changed);
+                    case "save_symbol": return SaveSymbol(call.Args, out changed);
+                    case "reset_symbol": return ResetSymbol(call.Args, out changed);
                 }
                 if (call.Name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(call.Name.Substring(4)))
                     return Add(call.Name.Substring(4), call.Args, out changed);
@@ -224,6 +281,94 @@ namespace AiCad.Ai
             var parts = id.Length == 0 ? br.Parts : br.Parts.Where(p => p.Id == id).ToList();
             if (id.Length > 0 && parts.Count == 0) return Fail($"'{id}' 가구가 없습니다");
             return Ok(new Dictionary<string, object> { { "markdown", Parts.ToMarkdown(parts) } });
+        }
+
+        // ---------------- 기억 ----------------
+
+        /// <summary>기억이 바뀐 뒤: 저장하고, 규칙을 다시 읽고, 가구가 있으면 다시 그린다</summary>
+        private bool MemoryChanged()
+        {
+            Memory.Save();
+            Rules = ReloadRules();
+            if (Project.Furniture.Count == 0) return false;
+            var br = Project.Build(Rules);
+            OnChanged?.Invoke(Project, br);
+            return true;
+        }
+
+        private string Remember(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            Memory = LoadMemory();
+            string text = args.TryGetValue("text", out object t) ? Convert.ToString(t, CultureInfo.InvariantCulture)?.Trim() ?? "" : "";
+            if (text.Length == 0) return Fail("기억할 내용(text)이 비어 있습니다");
+            string rule = args.TryGetValue("rule", out object r) && r != null ? Convert.ToString(r, CultureInfo.InvariantCulture).Trim() : "";
+            double? value = null;
+            if (rule.Length > 0)
+            {
+                var nums = Rules.AdjustableNumbers();
+                if (!nums.ContainsKey(rule))
+                    return Fail($"'{rule}'은(는) 바꿀 수 있는 규칙이 아닙니다. 목록: " + string.Join(", ", nums.Keys));
+                if (!args.TryGetValue("value", out object v) || v == null) return Fail("rule을 넣었으면 value(새 값)도 필요합니다");
+                try { value = Convert.ToDouble(v, CultureInfo.InvariantCulture); }
+                catch (FormatException) { return Fail("value는 숫자여야 합니다"); }
+                if (value < 0 || value > 10000) return Fail("value는 0~10000 사이여야 합니다");
+                // 같은 규칙을 전에 정했으면 그 기억은 새 것으로 바꾼다
+                Memory.Notes.RemoveAll(n => n.Rule == rule);
+                // 바꾼 규칙으로 지금 가구들이 그려지는지 먼저 확인
+                var test = ReloadRules(); test.Set(rule, value.Value);
+                if (Project.Furniture.Count > 0) Project.Build(test);   // SpecError면 Fail로 바뀜
+            }
+            Memory.Notes.Add(new UserMemory.Note { Text = text, Rule = rule.Length > 0 ? rule : null, Value = value });
+            changed = MemoryChanged() && rule.Length > 0;
+            return Ok(new Dictionary<string, object> { { "remembered", text }, { "number", Memory.Notes.Count }, { "redrawn", changed } });
+        }
+
+        private string Forget(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            Memory = LoadMemory();
+            int n;
+            try { n = args.TryGetValue("number", out object v) ? (int)Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0; }
+            catch (FormatException) { n = 0; }
+            if (n < 1 || n > Memory.Notes.Count) return Fail($"번호는 1~{Memory.Notes.Count} 사이여야 합니다");
+            var note = Memory.Notes[n - 1];
+            Memory.Notes.RemoveAt(n - 1);
+            bool redraw = MemoryChanged() && note.Rule != null;
+            changed = redraw;
+            return Ok(new Dictionary<string, object> { { "forgot", note.Text }, { "redrawn", redraw } });
+        }
+
+        private string SaveSymbol(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            Memory = LoadMemory();
+            string kind = args.TryGetValue("kind", out object k) ? Convert.ToString(k, CultureInfo.InvariantCulture) : "";
+            if (!UserMemory.ShapeKinds.ContainsKey(kind)) return Fail("kind는 " + string.Join(", ", UserMemory.ShapeKinds.Keys) + " 중 하나");
+            var shape = CaptureShape?.Invoke();
+            if (shape == null || shape.IsEmpty)
+                return Fail("도면에서 선택한 선이 없습니다. 사용자에게 기억할 모양(선·폴리선·호·스플라인)을 먼저 선택한 뒤 다시 말해 달라고 하세요.");
+            shape.Normalize();
+            shape.Label = args.TryGetValue("label", out object l) && l != null ? Convert.ToString(l, CultureInfo.InvariantCulture) : UserMemory.ShapeKinds[kind];
+            Memory.Shapes[kind] = shape;
+            changed = MemoryChanged();
+            var size = shape.Size();
+            return Ok(new Dictionary<string, object>
+            {
+                { "saved", kind }, { "label", shape.Label }, { "lines", shape.Plines.Count + shape.Arcs.Count },
+                { "size", $"{Math.Round(size[0])} x {Math.Round(size[1])}" }, { "redrawn", changed },
+                { "note", "모양의 맨 위 가운데가 옷걸이 고리 위치(옷봉 바로 위)에 오도록 그린다. 그린 크기 그대로 쓴다." },
+            });
+        }
+
+        private string ResetSymbol(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            Memory = LoadMemory();
+            string kind = args.TryGetValue("kind", out object k) ? Convert.ToString(k, CultureInfo.InvariantCulture) : "";
+            if (!Memory.Shapes.Remove(kind)) return Fail("저장된 내 기호가 없습니다");
+            changed = MemoryChanged();
+            return Ok(new Dictionary<string, object> { { "reset", kind }, { "redrawn", changed } });
         }
 
         private string Selection()

@@ -18,6 +18,9 @@ namespace AiCad.Engine
             return rt - h / 2;
         }
 
+        /// <summary>기본 셔츠의 맨 위(옷걸이 고리)가 옷봉 중심보다 올라온 높이</summary>
+        public const double HookTop = 24;
+
         private static readonly double[][][] Shirt =
         {
             new[] { new double[] { 0, -45 }, new double[] { 0, 0 }, new double[] { -6, 14 }, new double[] { 0, 24 }, new double[] { 10, 22 }, new double[] { 14, 12 } },
@@ -38,6 +41,12 @@ namespace AiCad.Engine
         /// <summary>옆에서 본 옷걸이에 걸린 셔츠/자켓 (사용자 샘플 스타일)</summary>
         public static void Garment(Canvas c, double cx, double cy, double length = 800)
         {
+            // 사용자가 저장한 의류 모양이 있으면 그것으로 (맨 위 가운데를 옷걸이 고리 위치에 맞춤)
+            if (c.R.Shapes.TryGetValue("garment", out Shape mine) && !mine.IsEmpty)
+            {
+                mine.Draw(c, "SHIRT", cx, cy + HookTop);
+                return;
+            }
             double k = length / 800;
             for (int i = 0; i < Shirt.Length; i++)
             {

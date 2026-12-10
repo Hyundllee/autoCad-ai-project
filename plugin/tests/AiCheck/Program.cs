@@ -128,6 +128,50 @@ class P {
       t5.GetSelection = () => new System.Collections.Generic.List<Picked>();
       Check(!as5.Prompt().Dynamic.Contains("지금 선택"), "선택 없으면 안내문에 없음");
     }
+    Console.WriteLine("[기억: 규칙·내 기호]");
+    {
+      UserMemory.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aicad_mem_test.json");
+      if (File.Exists(UserMemory.FilePath)) File.Delete(UserMemory.FilePath);
+      var t6 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "sample.json"))), Rules.Default());
+      int redraws = 0; BuildResult lastBr = null; t6.OnChanged = (pp, b) => { redraws++; lastBr = b; };
+      Func<BuildResult, double> handleY = b => b.Drawing.Rects.Where(r => r.Layer == "HANDLE").Select(r => (r.Y0 + r.Y1) / 2).First();
+      double before = handleY(t6.Project.Build(t6.Rules));
+      string r1 = t6.Execute(new ToolCall { Name = "remember", Args = { { "text", "손잡이 센터는 바닥에서 1000" }, { "rule", "door.handle.center_y" }, { "value", 1000.0 } } }, out bool c1);
+      Check(c1 && redraws == 1 && Math.Abs(handleY(lastBr) - before + 100) < 1e-6, "규칙 기억 → 바로 다시 그림 (손잡이 1100 → 1000)");
+      Check(File.Exists(UserMemory.FilePath) && UserMemory.Load().Notes.Count == 1, "memory.json에 저장");
+      var fresh = Rules.Default(); UserMemory.Load().ApplyTo(fresh);
+      Check(fresh.N("door.handle.center_y") == 1000, "다음에 켜도 적용 (파일에서 다시 읽기)");
+      string r2 = t6.Execute(new ToolCall { Name = "remember", Args = { { "text", "서랍 높이는 항상 250" } } }, out bool c2);
+      Check(!c2 && r2.Contains("\"number\":2"), "글로만 기억 (도면은 그대로)");
+      var as6 = new Assistant(new Fake(), t6);
+      string st6 = as6.StaticPrompt();
+      Check(st6.Contains("1. 손잡이 센터는 바닥에서 1000") && st6.Contains("2. 서랍 높이는 항상 250"), "기억이 안내문(고정 부분)에 들어감");
+      string bad = t6.Execute(new ToolCall { Name = "remember", Args = { { "text", "x" }, { "rule", "style.text_h" }, { "value", 10.0 } } }, out bool _b);
+      Check(bad.Contains("\"ok\":false"), "바꿀 수 없는 규칙은 거절");
+      t6.Execute(new ToolCall { Name = "remember", Args = { { "text", "손잡이 센터 950" }, { "rule", "door.handle.center_y" }, { "value", 950.0 } } }, out bool _c);
+      Check(t6.Memory.Notes.Count == 2 && t6.Rules.N("door.handle.center_y") == 950, "같은 규칙을 다시 정하면 새 값으로 바꿈");
+      t6.Execute(new ToolCall { Name = "forget", Args = { { "number", 2.0 } } }, out bool c3);
+      Check(c3 && t6.Rules.N("door.handle.center_y") == 1100 && t6.Memory.Notes.Count == 1, "잊기 → 기본값(1100)으로 돌아감");
+      // 내 셔츠: 사각형 하나 + 원호 하나 (도면 좌표)
+      var shape = new Shape();
+      shape.Plines.Add(new Shape.PolyPart { Closed = true, Pts = { new Pt(5000, 3000), new Pt(5300, 3000), new Pt(5300, 2300), new Pt(5000, 2300) } });
+      shape.Arcs.Add(new Shape.ArcPart { C = new Pt(5150, 3020), R = 20, A1 = 0, A2 = 180 });
+      string none = t6.Execute(new ToolCall { Name = "save_symbol", Args = { { "kind", "garment" } } }, out bool _n);
+      Check(none.Contains("선택한 선이 없습니다"), "선택 없으면 안내");
+      t6.CaptureShape = () => shape;
+      string r4 = t6.Execute(new ToolCall { Name = "save_symbol", Args = { { "kind", "garment" }, { "label", "내 셔츠" } } }, out bool c4);
+      Console.WriteLine("    " + r4);
+      int shirtsDefault = t6.Project.Build(Rules.Default()).Drawing.Plines.Count(x => x.Layer == "SHIRT");
+      var shirts = lastBr.Drawing.Plines.Where(x => x.Layer == "SHIRT").ToList();
+      Check(c4 && shirts.Count == 2 && lastBr.Drawing.Arcs.Count(x => x.Layer == "SHIRT") == 2 && shirtsDefault == 22, $"의류 2벌이 내 셔츠 모양으로 (기본 셔츠 선 {shirtsDefault}개 → 내 모양)");
+      Check(r4.Contains("300 x 740"), "크기 그대로 (300 x 740, 원호 포함)");
+      var top = shirts[0].Pts.Max(q => q.Y);
+      var rodY = lastBr.Drawing.Rects.Where(x => x.Layer == "ROD").Select(x => (x.Y0 + x.Y1) / 2).OrderByDescending(v => v).First();
+      Check(UserMemory.Load().Shapes.ContainsKey("garment") && st6 != as6.StaticPrompt() && as6.StaticPrompt().Contains("내 셔츠"), "기호 저장 + 안내문에 표시");
+      t6.Execute(new ToolCall { Name = "reset_symbol", Args = { { "kind", "garment" } } }, out bool c5);
+      Check(c5 && lastBr.Drawing.Plines.Count(x => x.Layer == "SHIRT") == 22, "기본 셔츠로 되돌리기");
+      File.Delete(UserMemory.FilePath);
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));

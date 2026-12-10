@@ -14,6 +14,8 @@ namespace AiCad.Engine
     public sealed class Rules
     {
         public readonly Dictionary<string, object> Data;
+        /// <summary>사용자가 저장한 기호 모양 (예: "garment" → 내 셔츠). 없으면 기본 모양.</summary>
+        public readonly Dictionary<string, Shape> Shapes = new Dictionary<string, Shape>();
 
         public Rules(Dictionary<string, object> data) { Data = data; }
 
@@ -27,11 +29,45 @@ namespace AiCad.Engine
         public static string UserRulesPath =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiCadAssistant", "rules.json");
 
-        /// <summary>사용자 규칙 파일이 있으면 그것을, 없으면 DLL에 내장된 기본 규칙을 읽는다.</summary>
+        /// <summary>사용자 규칙 파일이 있으면 그것을, 없으면 DLL에 내장된 기본 규칙을 읽고, 기억한 규칙·기호를 덮어쓴다.</summary>
         public static Rules Load()
         {
-            if (File.Exists(UserRulesPath)) return FromJson(File.ReadAllText(UserRulesPath, Encoding.UTF8));
-            return Default();
+            var r = File.Exists(UserRulesPath) ? FromJson(File.ReadAllText(UserRulesPath, Encoding.UTF8)) : Default();
+            UserMemory.Load().ApplyTo(r);
+            return r;
+        }
+
+        /// <summary>숫자 규칙 값 바꾸기 (있는 항목만)</summary>
+        public void Set(string path, double value)
+        {
+            var keys = path.Split('.');
+            object v = Data;
+            for (int i = 0; i < keys.Length - 1; i++)
+                if (!(v is Dictionary<string, object> d) || !d.TryGetValue(keys[i], out v))
+                    throw new KeyNotFoundException($"규칙에 '{path}' 항목이 없습니다");
+            if (!(v is Dictionary<string, object> last) || !last.TryGetValue(keys[keys.Length - 1], out object old) || !IsNumber(old))
+                throw new KeyNotFoundException($"규칙에 '{path}' 숫자 항목이 없습니다");
+            last[keys[keys.Length - 1]] = value;
+        }
+
+        private static bool IsNumber(object o) => o is double || o is int || o is long || o is float || o is decimal;
+
+        /// <summary>AI가 바꿀 수 있는 숫자 규칙들 (도면 스타일·치수 문자 설정은 뺌): 경로 → 지금 값</summary>
+        public SortedDictionary<string, double> AdjustableNumbers()
+        {
+            var res = new SortedDictionary<string, double>(StringComparer.Ordinal);
+            void Walk(Dictionary<string, object> d, string prefix)
+            {
+                foreach (var kv in d)
+                {
+                    string p = prefix.Length == 0 ? kv.Key : prefix + "." + kv.Key;
+                    if (p.StartsWith("style", StringComparison.Ordinal) || p.StartsWith("_", StringComparison.Ordinal)) continue;
+                    if (kv.Value is Dictionary<string, object> sub) Walk(sub, p);
+                    else if (IsNumber(kv.Value)) res[p] = Convert.ToDouble(kv.Value, CultureInfo.InvariantCulture);
+                }
+            }
+            Walk(Data, "");
+            return res;
         }
 
         public static Rules Default()

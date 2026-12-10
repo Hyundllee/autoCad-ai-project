@@ -63,6 +63,11 @@ namespace AiCad.Ai
             sb.Append($"- 장 높이 {Num(R.N("rounding.height_split_unit"))} 단위 분절, EQ 가로 분할은 정수 + 나머지 한 칸에\n");
             sb.Append($"- 서랍: 손 넣는 공간 {Num(R.N("drawer.hand_space"))} + 몸통 두께 선반, 양옆 마감재 {Num(R.N("drawer.side_filler"))}\n");
             sb.Append("- 상하 분절 경계는 판 2장, 장 높이 치수는 바닥판·천판 포함\n");
+            sb.Append("\n## 기억\n");
+            sb.Append("- 사용자가 '기억해', '앞으로 항상', '다음에도'라고 하면 remember로 저장한다. 작도 규칙 숫자면 rule·value를 넣어 바로 도면에 반영한다.\n");
+            sb.Append("- '이 셔츠(옷) 모양 기억해'처럼 도면에 그린 모양을 기억하라고 하면 save_symbol. 저장된 기억을 지우라고 하면 forget / reset_symbol.\n");
+            string mem = Tools.Memory?.PromptText() ?? "";
+            if (mem.Length > 0) sb.Append('\n').Append(mem);
             return sb.ToString();
         }
 
@@ -181,7 +186,7 @@ namespace AiCad.Ai
         }
 
         private static bool IsEdit(string name)
-            => name == "update_furniture" || name == "remove_furniture" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
+            => name == "update_furniture" || name == "remove_furniture" || name == "remember" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
 
         private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
         {
@@ -196,6 +201,12 @@ namespace AiCad.Ai
             {
                 if (!(MiniJson.Parse(json) is Dictionary<string, object> d)) return null;
                 string id = d.TryGetValue("id", out object iv) ? Convert.ToString(iv, CultureInfo.InvariantCulture) : "";
+                if (d.TryGetValue("remembered", out object rem))
+                    return $"   ↳ 기억함 ({ValueText(d["number"])}번) · 다음 대화와 다른 도면에도 적용" + (d.TryGetValue("redrawn", out object rd) && rd is bool rb && rb ? " · 도면 다시 그림" : "");
+                if (d.TryGetValue("forgot", out object fg)) return $"   ↳ 기억에서 지움: {fg}";
+                if (d.TryGetValue("saved", out object sv))
+                    return $"   ↳ 내 기호 저장: {d["label"]} (선 {ValueText(d["lines"])}개, {d["size"]}) · 다음부터 이 모양으로 그림";
+                if (d.TryGetValue("reset", out object rs)) return "   ↳ 기본 모양으로 되돌림";
                 if (d.TryGetValue("action", out object act) && Convert.ToString(act) == "removed") return $"   ↳ {id} 삭제됨 · 남은 가구 {(d.TryGetValue("furniture_count", out object fc) ? ValueText(fc) : "?")}개";
                 if (!(d.TryGetValue("calculated", out object co) && co is Dictionary<string, object> calc)) return null;
                 var parts = new List<string>();
@@ -253,6 +264,10 @@ namespace AiCad.Ai
                 case "remove_furniture": return $"› {id} 삭제";
                 case "get_cutlist": return "› 재단표 확인" + (id.Length > 0 ? $": {id}" : "");
                 case "get_selection": return "› 도면에서 선택한 가구 확인";
+                case "remember": return "› 기억: " + (c.Args.TryGetValue("text", out object tx) ? Convert.ToString(tx, CultureInfo.InvariantCulture) : "");
+                case "forget": return "› 기억 지우기: " + (c.Args.TryGetValue("number", out object nb) ? ValueText(nb) + "번" : "");
+                case "save_symbol": return "› 선택한 모양을 내 기호로 저장" + (c.Args.TryGetValue("label", out object lb) ? $": {lb}" : "");
+                case "reset_symbol": return "› 내 기호를 기본 모양으로";
             }
             if (c.Name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.TryGetValue(c.Name.Substring(4), out IFurnitureType ft))
             {
