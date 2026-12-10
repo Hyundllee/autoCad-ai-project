@@ -48,6 +48,93 @@ namespace AiCad
                 ReloadRules = Rules.Load, LoadMemory = UserMemory.Load, CreateDrawing = CreateDrawing,
             };
             Assistant = new Assistant(Ui.AiSettings.Create(), Tools);
+            try { doc.Editor.PointMonitor += OnPointMonitor; } catch (Autodesk.AutoCAD.Runtime.Exception) { }
+        }
+
+        // ---------------- 마우스가 가리키는 곳 ----------------
+        private Point3d lastPoint;
+        private bool hasPoint;
+        private ObjectId lastHover = ObjectId.Null;
+
+        /// <summary>도면 위에서 마우스가 움직일 때마다: 위치와 마우스 아래 객체를 기억해 둔다 (가볍게)</summary>
+        private void OnPointMonitor(object sender, PointMonitorEventArgs e)
+        {
+            try
+            {
+                lastPoint = e.Context.RawPoint;
+                hasPoint = true;
+                var picked = e.Context.GetPickedEntities();
+                lastHover = ObjectId.Null;
+                if (picked != null && picked.Length > 0)
+                {
+                    var ids = picked[0].GetObjectIds();
+                    if (ids != null && ids.Length > 0) lastHover = ids[ids.Length - 1];
+                }
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { }
+        }
+
+        /// <summary>
+        /// "동구리"라고 부른 순간 마우스가 가리키던 곳을 글로: 예) "가구2 · 몸통 도면 · 2번 통 · 하부장 선반 1 (x 5230, y 1180)".
+        /// 가리킨 객체는 잠깐 강조해서 보여준다. 도면 위에 마우스가 없었으면 null.
+        /// </summary>
+        public string PointerTarget(out ObjectId hovered)
+        {
+            hovered = ObjectId.Null;
+            if (!hasPoint) return null;
+            string where = $"(x {Math.Round(lastPoint.X)}, y {Math.Round(lastPoint.Y)})";
+            string what = "빈 곳";
+            try
+            {
+                if (!lastHover.IsNull && !lastHover.IsErased)
+                    using (var tr = Doc.Database.TransactionManager.StartOpenCloseTransaction())
+                    {
+                        if (tr.GetObject(lastHover, OpenMode.ForRead) is Entity ent)
+                        {
+                            string owner = Drawer.OwnerOf(ent);
+                            if (owner == null) what = $"사용자가 그린 {ent.GetType().Name} (레이어 {ent.Layer})";
+                            else
+                            {
+                                string part = Drawer.PartOf(ent);
+                                what = owner + (string.IsNullOrEmpty(part) ? " (부분 정보 없음 — AIREDRAW로 다시 그리면 생김)" : " · " + part);
+                            }
+                            hovered = lastHover;
+                        }
+                        tr.Commit();
+                    }
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { }
+            return what + " " + where;
+        }
+
+        /// <summary>가리킨 객체를 잠깐 강조 (2초)</summary>
+        public void Flash(ObjectId id)
+        {
+            if (id.IsNull) return;
+            try
+            {
+                using (var tr = Doc.Database.TransactionManager.StartOpenCloseTransaction())
+                {
+                    (tr.GetObject(id, OpenMode.ForRead) as Entity)?.Highlight();
+                    tr.Commit();
+                }
+                var t = new System.Windows.Forms.Timer { Interval = 2000 };
+                t.Tick += (s, e) =>
+                {
+                    t.Stop(); t.Dispose();
+                    try
+                    {
+                        using (var tr = Doc.Database.TransactionManager.StartOpenCloseTransaction())
+                        {
+                            if (!id.IsErased) (tr.GetObject(id, OpenMode.ForRead) as Entity)?.Unhighlight();
+                            tr.Commit();
+                        }
+                    }
+                    catch (Autodesk.AutoCAD.Runtime.Exception) { }
+                };
+                t.Start();
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception) { }
         }
 
         /// <summary>사용자가 U/Ctrl+Z 등으로 도면을 바꿨을 수 있으니, 요청 전에 DWG의 가구 목록을 다시 읽는다.</summary>

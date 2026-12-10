@@ -49,6 +49,8 @@ namespace AiCad.Ai
         public Action<Project, BuildResult> OnChanged;
         /// <summary>도면에서 사용자가 선택한 AI 가구와 부분들 (없으면 null)</summary>
         public Func<List<Picked>> GetSelection;
+        /// <summary>사용자가 말로 '여기'라고 가리킨 곳 (마우스 위치의 객체). 요청 하나 동안만 쓴다.</summary>
+        public string Pointer;
 
         public DrawingTools(Project project, Rules rules, UserMemory memory = null)
         {

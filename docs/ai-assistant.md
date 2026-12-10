@@ -59,6 +59,21 @@ AI 모델을 학습시키는 것이 아니라, 플러그인이 `%APPDATA%\AiCadA
 - Claude 구독: `claude -p --output-format stream-json --verbose`로 받아서 `rate_limit_event`(한도 종류·사용 %·초기화 시각)를 패널에 표시 (예: `⚠ 5시간 한도 거의 다 씀 · 82% 사용 (남은 18%) · 19:53 초기화`). 정보가 오지 않으면 claude.ai 사용량 페이지 링크
 - API 키 방식: 잔액은 API로 알 수 없어서 콘솔(결제·사용량) 링크 + 지금까지처럼 쓴 금액 추정
 
+### '동구리' — 부르면 마우스 위치까지 알아듣기 (0.6.0)
+
+패널의 **👂 동구리**를 켜 두면 마이크가 계속 듣다가 부르는 말을 들으면 동작한다.
+
+1. 마우스를 바꿀 곳(예: 선반) 위에 둔 채 "동구리, 여기 선반 하나 더 넣어줘"
+2. 부른 순간 마우스 아래 객체와 좌표를 기억 (`Editor.PointMonitor`로 마우스 위치·마우스 아래 객체를 계속 기록) → 도면에서 2초 강조, 입력창 위 `📍 여기 = 가구2 · 몸통 도면 · 2번 통 · 하부장 선반 1 (x 5230, y 1180)`
+3. 요청 글이 입력창에 들어가고 1.3초 뒤 자동 전송 (그 사이 고치면 보내지 않음)
+4. AI 안내문(바뀌는 부분) 맨 앞에 `## 가리킨 곳`으로 전달 → '여기', '이거', '이 칸'을 그 부분으로 해석
+
+- 음성 인식: Windows에 들어 있는 `Windows.Media.SpeechRecognition`(Microsoft, 한국어)을 Windows PowerShell 5.1 스크립트(`%TEMP%\AiCadAssistant\listen.ps1`)로 실행해 문장을 한 줄씩 받는다. 플러그인 DLL에 WinRT 참조를 넣지 않아 2023~2027 같은 방식
+- 필요: Windows 설정 > 개인 정보 및 보안 > 음성 > **온라인 음성 인식 켜기** (소리가 Microsoft 서버로 가서 글자로 바뀜), 마이크 > 데스크톱 앱 허용, 한국어 음성 인식 언어 팩
+- 켜 둔 동안 마이크가 계속 켜져 있음. 버튼을 다시 누르면 바로 멈춤
+- 부르는 말 찾기(`src/Ai/WakeWord.cs`): 띄어쓰기 무시, 비슷한 소리(동그리·동굴이·똥구리 …), "동구리야/아/님" 꼬리 떼기, 맨 앞(또는 "야·저기·어" 뒤)에 있을 때만
+- AI가 그린 객체는 부분 이름까지, 사용자가 그린 객체는 종류·레이어·좌표만 안다
+
 ### 말로 입력 (0.5.0)
 
 입력창 아래 **🎤 말하기** → 입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다. 한국어 가능, 무료, 별도 프로그램 없음. 말한 내용이 입력창에 들어오면 Enter.
@@ -131,6 +146,7 @@ AI 모델을 학습시키는 것이 아니라, 플러그인이 `%APPDATA%\AiCadA
 | `src/Ai/AiTypes.cs` | 공통 대화 형식, HTTP, 한글 오류 |
 | `src/Ai/ClaudeProvider.cs`, `OpenAiProvider.cs` | 회사별 요청·응답 변환 |
 | `src/Ai/ClaudeCodeProvider.cs` | Claude 구독(개인용): `claude -p` 실행, JSON 답 → 도구 호출, 한도 정보 |
+| `src/Ai/WakeWord.cs`, `src/Ui/VoiceListener.cs` | '동구리' 부르는 말 찾기, Windows 음성 인식 실행 |
 | `src/Engine/UserMemory.cs` | 기억(규칙 문장·규칙 숫자·내 기호) 저장·적용 |
 | `src/Ai/DrawingTools.cs` | AI 도구 정의와 실행 (검사 통과 시에만 반영) |
 | `src/Ai/Assistant.cs` | 대화 진행 (AI ↔ 도구 반복, 최대 12번), 시스템 안내문 |

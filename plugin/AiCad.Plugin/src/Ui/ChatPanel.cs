@@ -16,6 +16,13 @@ namespace AiCad.Ui
         private readonly StatusLine status = new StatusLine();
         private readonly Label usage = new Label();
         private readonly PillButton mic = new PillButton("🎤 말하기");
+        private readonly PillButton ear = new PillButton("👂 동구리");
+        private readonly Label pin = new Label();
+        private readonly VoiceListener voice = new VoiceListener();
+        private readonly System.Windows.Forms.Timer autoSend = new System.Windows.Forms.Timer { Interval = 1300 };
+        private string pinText, autoText;
+        private DateTime waitRequestUntil = DateTime.MinValue;
+        private bool voiceReadyShown;
         private readonly ToolTip tips = new ToolTip();
         private readonly PillButton settingsBtn = new PillButton("⚙ 설정");
         private readonly PillButton undoBtn = new PillButton("↶ 되돌리기");
@@ -96,23 +103,36 @@ namespace AiCad.Ui
             input.Dock = DockStyle.Fill;
             input.Box.KeyDown += OnInputKey;
             var sendRow = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Theme.Bg };
-            hint.Text = "Enter 보내기 · Shift+Enter 줄바꿈"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
-            hint.AutoSize = true; hint.Location = new Point(mic.Width + 8, 9);
+            hint.Text = "Enter 보내기"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
+            hint.AutoSize = true;
             mic.Location = new Point(0, 4);
+            ear.Location = new Point(mic.Width + 6, 4);
+            hint.Location = new Point(ear.Right + 8, 9);
+            ear.Click += (s, e) => ToggleListen();
+            tips.SetToolTip(ear, "켜 두면 '" + WakeWordText + "'라고 부를 때 마우스가 가리키는 곳을 알아듣고 말한 요청을 보내요");
+            pin.Dock = DockStyle.Top; pin.Height = 24; pin.Visible = false; pin.AutoEllipsis = true;
+            pin.Font = Theme.Small; pin.ForeColor = Theme.Text; pin.BackColor = Color.FromArgb(34, 56, 92); pin.Padding = new Padding(8, 4, 8, 0);
+            pin.Cursor = Cursors.Hand;
+            pin.Click += (s, e) => ClearPin();
+            tips.SetToolTip(pin, "누르면 지워요");
+            pin.VisibleChanged += (s, e) => { if (pin.Parent != null) pin.Parent.Height = 150 + (pin.Visible ? pin.Height : 0); };
+            autoSend.Tick += (s, e) => { autoSend.Stop(); if (!busy && autoText != null && input.Box.Text.Trim() == autoText) Run(autoText); autoText = null; };
+            voice.OnLine = (k, t) => { if (IsHandleCreated) BeginInvoke((Action)(() => OnVoice(k, t))); };
+            voice.OnExit = code => { if (IsHandleCreated) BeginInvoke((Action)(() => { if (code != 0) SetListening(false); })); };
             mic.Click += (s, e) => StartVoice();
             tips.SetToolTip(mic, "Windows 음성 입력(Win+H)으로 말하면 입력창에 글자가 들어가요");
             send.Anchor = stop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             send.Click += (s, e) => Run(input.Box.Text);
             stop.Click += (s, e) => cts?.Cancel();
             stop.Visible = false;
-            sendRow.Controls.AddRange(new Control[] { mic, hint, send, stop });
+            sendRow.Controls.AddRange(new Control[] { mic, ear, hint, send, stop });
             sendRow.Resize += (s, e) =>
             {
                 send.Location = new Point(sendRow.Width - send.Width, 4);
                 stop.Location = new Point(sendRow.Width - stop.Width, 4);
             };
             var gap = new Panel { Dock = DockStyle.Top, Height = 4, BackColor = Theme.Bg };
-            footer.Controls.Add(input); footer.Controls.Add(gap); footer.Controls.Add(quick); footer.Controls.Add(sendRow);
+            footer.Controls.Add(input); footer.Controls.Add(gap); footer.Controls.Add(pin); footer.Controls.Add(quick); footer.Controls.Add(sendRow);
             var line2 = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Theme.Border };
 
             chat.Dock = DockStyle.Fill;
@@ -188,6 +208,99 @@ namespace AiCad.Ui
                        : p == AiSettings.OpenAI ? "https://platform.openai.com/usage"
                        : "https://console.anthropic.com/settings/billing";
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { }
+        }
+
+        // ---------------- 항상 듣기: "동구리, 여기 …" ----------------
+        private static string WakeWordText
+        {
+            get { string w = Settings.Get("wake_word"); return string.IsNullOrWhiteSpace(w) ? WakeWord.Default : w.Trim(); }
+        }
+
+        private void ToggleListen() => SetListening(!voice.Running);
+
+        private void SetListening(bool on)
+        {
+            if (on)
+            {
+                try { voice.Start(); }
+                catch (Exception ex) { Note("error", VoiceListener.Explain(ex.Message)); on = false; }
+            }
+            else voice.Stop();
+            ear.Text = on ? "👂 듣는 중" : "👂 " + WakeWordText;
+            ear.Primary = on;
+            ear.Invalidate();
+            if (!on) waitRequestUntil = DateTime.MinValue;
+        }
+
+        private void OnVoice(string kind, string text)
+        {
+            switch (kind)
+            {
+                case "READY":
+                    if (!voiceReadyShown)
+                    {
+                        voiceReadyShown = true;
+                        Note("info", $"👂 듣고 있어요. 마우스를 바꿀 곳에 올리고 \"{WakeWordText}, 여기 선반 하나 더 넣어줘\"처럼 말해 보세요.\n끄려면 [👂 듣는 중]을 한 번 더 누르세요.");
+                    }
+                    return;
+                case "ERR":
+                    Note("error", VoiceListener.Explain(text));
+                    SetListening(false);
+                    return;
+                case "STATUS":
+                    return;   // 조용해서 시간 초과 등은 무시하고 계속 듣는다
+                case "TEXT":
+                    break;
+                default:
+                    return;
+            }
+            string request;
+            if (DateTime.Now < waitRequestUntil)          // 방금 "동구리"만 부르고 이어서 말한 요청
+            {
+                waitRequestUntil = DateTime.MinValue;
+                if (!WakeWord.Match(text, WakeWordText, out request)) request = text;
+            }
+            else if (WakeWord.Match(text, WakeWordText, out request))
+            {
+                PinHere();
+                if (request.Length == 0)
+                {
+                    waitRequestUntil = DateTime.Now.AddSeconds(8);
+                    status.Set(Theme.Accent, "👂 네, 말씀하세요…");
+                    return;
+                }
+            }
+            else return;   // 부르는 말 없이 한 말은 무시
+            if (string.IsNullOrWhiteSpace(request)) return;
+            if (busy) { Note("info", "지금 작업 중이에요. 끝난 뒤에 다시 말해 주세요."); return; }
+            input.Box.Text = request;
+            input.Box.SelectionStart = request.Length;
+            autoText = request;
+            autoSend.Stop(); autoSend.Start();   // 잠깐 보여 주고 보낸다 (그 사이 고치면 안 보냄)
+        }
+
+        /// <summary>지금 마우스가 가리키는 곳을 '여기'로 기억하고 도면에서 잠깐 강조</summary>
+        private void PinHere()
+        {
+            if (session == null) return;
+            string target = session.PointerTarget(out var hovered);
+            if (target == null) return;
+            session.Flash(hovered);
+            pinText = target;
+            pin.Text = "📍 여기 = " + target + "   ✕";
+            pin.Visible = true;
+        }
+
+        private void ClearPin()
+        {
+            pinText = null;
+            pin.Visible = false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { voice.Dispose(); autoSend.Dispose(); }
+            base.Dispose(disposing);
         }
 
         // ---------------- 말로 입력 ----------------
@@ -305,6 +418,8 @@ namespace AiCad.Ui
             session.RefreshFromDwg();
             string before = session.Tools.Project.ToJson(false);
             session.Assistant.OnEvent = (k, t) => Note(k, t);
+            session.Tools.Pointer = pinText;   // 말로 '여기'라고 가리킨 곳 (이 요청에만)
+            if (pinText != null) Note("info", "📍 " + pinText);
             cts = new CancellationTokenSource();
             SetBusy(true);
             try
@@ -320,6 +435,8 @@ namespace AiCad.Ui
                 // 요청 하나로 바뀐 내용은 [되돌리기] 한 번으로 취소 (중간에 오류가 나도 이미 바뀐 부분 포함)
                 if (session.Tools.Project.ToJson(false) != before) session.UndoStack.Push(before);
                 cts.Dispose(); cts = null;
+                session.Tools.Pointer = null;
+                ClearPin();
                 SetBusy(false);
                 input.Box.Focus();
                 // 요청이 끝난 뒤 할 일 (새 도면 열기 등) — 열리면 도우미가 새 도면으로 넘어간다

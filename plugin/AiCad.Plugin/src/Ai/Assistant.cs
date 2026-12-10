@@ -53,7 +53,7 @@ namespace AiCad.Ai
             sb.Append("- 도면을 바꾸는 도구(add_·update_furniture·remove_furniture)를 부를 때는 같은 응답에 사용자에게 보여줄 설명을 1~2줄로 함께 쓴다 (예: \"가구2 선반을 장마다 4개로 바꿀게요.\"). 도구가 모두 성공하면 그 설명이 그대로 보이고 계산된 치수는 도우미 화면이 따로 보여준다. 치수를 직접 계산해서 쓰지 않는다.\n");
             sb.Append("- 도구가 ok:false면 도면은 바뀌지 않은 것이다. 오류를 읽고 값을 고쳐 다시 하거나 사용자에게 묻는다.\n");
             sb.Append("- 가구 삭제는 사용자가 분명히 원할 때만.\n");
-            sb.Append("- '이거', '선택한 것', '여기'는 아래 '지금 선택'을 본다. 부분 이름(도어 n, n번 통, 하부장 선반 n, 측판 등)으로 무엇을 가리키는지 판단하고, 답할 때 그 이름으로 말한다 (예: \"가구2 2번 통 하부장 선반 1\").\n");
+            sb.Append("- '여기', '이거'는 '가리킨 곳'이 있으면 그것을, 없으면 '지금 선택'을 본다. 부분 이름(도어 n, n번 통, 하부장 선반 n, 측판 등)으로 무엇을 가리키는지 판단하고, 답할 때 그 이름으로 말한다 (예: \"가구2 2번 통 하부장 선반 1\").\n");
             sb.Append("- 사양은 가구 전체 값(예: 장마다 선반 수)이라서 한 통·한 판만 따로 바꿀 수 없으면, 가구 전체에 적용된다고 짧게 알리고 그렇게 할지 묻는다.\n");
             sb.Append("- 답은 채팅 말풍선에 보인다. 한국어로 1~2줄, 꼭 필요할 때만 더. 마크다운 기호(**, #, 표) 없이 짧은 문장과 '- ' 목록만.\n");
             sb.Append("- 재단표 전체는 패널의 [재단표] 버튼, 취소는 [되돌리기] 버튼으로 할 수 있다고 필요할 때 안내한다.\n\n");
@@ -76,8 +76,9 @@ namespace AiCad.Ai
         {
             var p = Tools.Project;
             var sb = new StringBuilder("## 지금 도면\n");
-            if (p.Furniture.Count == 0) { sb.Append("(가구 없음)\n"); return sb.ToString(); }
+            if (p.Furniture.Count == 0) { sb.Append("(가구 없음)\n"); AppendPointer(sb); return sb.ToString(); }
             AppendSelection(sb);
+            AppendPointer(sb);
             BuildResult br = null;
             try { br = p.Build(Tools.Rules); } catch (SpecError) { }
             for (int i = 0; i < p.Furniture.Count; i++)
@@ -95,6 +96,13 @@ namespace AiCad.Ai
         }
 
         public SystemPrompt Prompt() => new SystemPrompt(StaticPrompt(), DynamicPrompt());
+
+        /// <summary>말로 '여기'라고 했을 때 마우스가 가리킨 곳</summary>
+        private void AppendPointer(StringBuilder sb)
+        {
+            if (string.IsNullOrEmpty(Tools.Pointer)) return;
+            sb.Insert(0, "## 가리킨 곳 (사용자가 말하는 순간 마우스가 있던 곳 = '여기', '이거', '이 칸')\n- " + Tools.Pointer + "\n\n");
+        }
 
         /// <summary>도면에서 고른 것이 있으면 안내문에 같이 넣는다 (get_selection 호출을 아껴서 왕복·요금 절약)</summary>
         private void AppendSelection(StringBuilder sb)

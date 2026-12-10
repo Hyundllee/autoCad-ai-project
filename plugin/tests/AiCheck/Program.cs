@@ -189,6 +189,26 @@ class P {
       Check(t7.Execute(new ToolCall { Name = "new_drawing", Args = { { "name", "x" }, { "copy_ids", new System.Collections.Generic.List<object> { "없는가구" } } } }, out bool _z).Contains("가구가 없습니다"), "없는 가구 복사 거절");
       Check(Assistant.ResultSummary(r7).Contains("새 도면 저장") && Assistant.ResultSummary(r7).Contains("가구 1개 복사"), "결과 표시: " + Assistant.ResultSummary(r7));
     }
+    Console.WriteLine("[부르는 말 '동구리']");
+    {
+      string rq;
+      Check(WakeWord.Match("동구리 여기 선반 하나 더 넣어줘", "동구리", out rq) && rq == "여기 선반 하나 더 넣어줘", "동구리 + 요청 → " + rq);
+      Check(WakeWord.Match("동구리야, 이 문 손잡이 위로 올려줘.", "동구리", out rq) && rq == "이 문 손잡이 위로 올려줘.", "동구리야, … → " + rq);
+      Check(WakeWord.Match("동 구 리 아래 칸 서랍으로 바꿔줘", "동구리", out rq) && rq == "아래 칸 서랍으로 바꿔줘", "띄어 읽어도 + '아래'는 안 잘림 → " + rq);
+      Check(WakeWord.Match("동그리 여기 지워줘", "동구리", out rq) && rq == "여기 지워줘", "비슷한 소리(동그리)도 → " + rq);
+      Check(WakeWord.Match("동구리", "동구리", out rq) && rq == "", "부르기만 하면 요청은 다음 말에서");
+      Check(!WakeWord.Match("어제 동구리라는 고양이를 봤는데 너무 귀엽더라", "동구리", out rq), "문장 중간에 우연히 나온 말은 무시");
+      Check(!WakeWord.Match("선반 하나 더 넣어줘", "동구리", out rq), "부르는 말 없으면 무시");
+      Check(WakeWord.Match("모아 여기 바꿔줘", "모아", out rq) && rq == "여기 바꿔줘", "부르는 말 바꾸기(모아)");
+      var t8 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "sample.json"))), Rules.Default());
+      var as8 = new Assistant(new Fake(), t8);
+      t8.Pointer = "가구2 · 몸통 도면 · 2번 통 · 하부장 선반 1 (x 5230, y 1180)";
+      string d8 = as8.Prompt().Dynamic;
+      Check(d8.StartsWith("## 가리킨 곳") && d8.Contains("하부장 선반 1 (x 5230"), "가리킨 곳이 안내문 맨 앞에");
+      Check(as8.Prompt().Static.Contains("'가리킨 곳'이 있으면"), "'여기' = 가리킨 곳 규칙");
+      t8.Pointer = null;
+      Check(!as8.Prompt().Dynamic.Contains("가리킨 곳"), "가리킨 곳 없으면 안 넣음");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));
