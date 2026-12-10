@@ -31,7 +31,8 @@ AutoCAD 오른쪽에 붙는 **MOA CAD AI 도우미 패널**에서 말로 요청�
 ## AI 채팅 사용법
 
 1. `AICHAT` → 오른쪽에 패널이 열린다
-2. 처음 한 번 **[⚙ 설정]** → 사용할 AI(Claude 또는 OpenAI)와 API 키 입력 → 저장
+2. 처음 한 번 **[⚙ 설정]** → AI 카드 선택 → API 키 붙여넣기 → **[연결 테스트]** → 저장
+   <img src="../docs/images/settings.png" width="300">
 3. 기존 가구가 있으면 `AIIMPORT` → `engine\projects\sample.json` (가구1·가구2)
 4. 패널에 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)
    - "벽 사이 2928, 높이 2345, 깊이 375에 3통 여닫이장 그려줘"

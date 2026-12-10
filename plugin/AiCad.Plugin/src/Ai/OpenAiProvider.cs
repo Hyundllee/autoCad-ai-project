@@ -53,15 +53,17 @@ namespace AiCad.Ai
 
         public Dictionary<string, object> BuildRequest(string system, IList<ChatMessage> history, IList<ToolDef> tools)
         {
-            return new Dictionary<string, object>
+            var req = new Dictionary<string, object>
             {
                 { "model", Model },
                 { "instructions", system },
                 { "input", ToInput(history) },
-                { "tools", tools.Select(t => (object)new Dictionary<string, object>
-                    { { "type", "function" }, { "name", t.Name }, { "description", t.Description }, { "parameters", t.Schema } }).ToList() },
                 { "max_output_tokens", 8192 },
             };
+            // 도구가 없으면(연결 테스트 등) tools 항목을 아예 보내지 않는다
+            if (tools.Count > 0) req["tools"] = tools.Select(t => (object)new Dictionary<string, object>
+                    { { "type", "function" }, { "name", t.Name }, { "description", t.Description }, { "parameters", t.Schema } }).ToList();
+            return req;
         }
 
         public static AiReply ParseResponse(string body)
