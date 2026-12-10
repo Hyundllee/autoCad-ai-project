@@ -90,24 +90,24 @@ namespace AiCad
             textStyleId = EnsureTextStyle();
             dimStyleId = EnsureDimStyle();
 
-            foreach (var r in d.Rects) Add(Rect(r.X0, r.Y0, r.X1, r.Y1), r.Layer, r.Owner);
+            foreach (var r in d.Rects) Add(Rect(r.X0, r.Y0, r.X1, r.Y1), r.Layer, r.Owner, r.Part);
             foreach (var p in d.Plines)
             {
                 var pl = new Polyline();
                 for (int i = 0; i < p.Pts.Count; i++) pl.AddVertexAt(i, new Point2d(p.Pts[i].X, p.Pts[i].Y), 0, 0, 0);
                 pl.Closed = p.Closed;
-                Add(pl, p.Layer, p.Owner);
+                Add(pl, p.Layer, p.Owner, p.Part);
             }
             foreach (var l in d.Lines)
             {
                 var ln = new Line(P3(l.P), P3(l.Q));
-                Add(ln, l.Layer, l.Owner);
+                Add(ln, l.Layer, l.Owner, l.Part);
                 if (hidden.Contains(l.Layer)) ln.LinetypeScale = st.HiddenLtScale;
             }
             foreach (var a in d.Arcs)
             {
                 var arc = new Arc(P3(a.C), a.R, Rad(a.A1), Rad(a.A2));
-                Add(arc, a.Layer, a.Owner);
+                Add(arc, a.Layer, a.Owner, a.Part);
                 if (hidden.Contains(a.Layer)) arc.LinetypeScale = st.HiddenLtScale;
             }
             foreach (var h in d.Hatches) AddHatch(h);
@@ -116,7 +116,7 @@ namespace AiCad
                 bool vertical = Math.Abs(dm.P.X - dm.Q.X) < 1e-9;
                 var dim = new RotatedDimension(vertical ? Math.PI / 2 : 0, P3(dm.P), P3(dm.Q), P3(dm.Loc),
                                                dm.Text ?? "", dimStyleId);
-                Add(dim, dm.Layer, dm.Owner);
+                Add(dim, dm.Layer, dm.Owner, dm.Part);
             }
             foreach (var t in d.Texts)
             {
@@ -128,7 +128,7 @@ namespace AiCad
                 tx.Justify = AttachmentPoint.MiddleCenter;
                 tx.Position = P3(t.At);
                 tx.AlignmentPoint = P3(t.At);
-                Add(tx, t.Layer, t.Owner);
+                Add(tx, t.Layer, t.Owner, t.Part);
                 tx.AdjustAlignment(db);
             }
             return res;
@@ -142,6 +142,17 @@ namespace AiCad
                 if (xd == null) return null;
                 var vals = xd.AsArray();
                 return vals.Length >= 3 ? Convert.ToString(vals[2].Value) : "";
+            }
+        }
+
+        /// <summary>AI 객체의 부분 이름 (XData 세 번째 문자열). 예전 버전으로 그린 객체면 "".</summary>
+        public static string PartOf(Entity ent)
+        {
+            using (var xd = ent.GetXDataForApplication(AppName))
+            {
+                if (xd == null) return null;
+                var vals = xd.AsArray();
+                return vals.Length >= 4 ? Convert.ToString(vals[3].Value) : "";
             }
         }
 
@@ -160,7 +171,7 @@ namespace AiCad
             return pl;
         }
 
-        private void Add(Entity e, string layer, string owner)
+        private void Add(Entity e, string layer, string owner, string part)
         {
             e.SetDatabaseDefaults(db);
             e.Layer = LayerOrDefault(layer);
@@ -169,14 +180,15 @@ namespace AiCad
             e.XData = new ResultBuffer(
                 new TypedValue((int)DxfCode.ExtendedDataRegAppName, AppName),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, tag),
-                new TypedValue((int)DxfCode.ExtendedDataAsciiString, owner ?? ""));
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, owner ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, part ?? ""));   // 어느 부분인지 (예: 몸통 도면 · 2번 통 · 하부장 선반 1)
             res.Created++;
         }
 
         private void AddHatch(HatchE h)
         {
             var hatch = new Hatch();
-            Add(hatch, h.Layer, h.Owner);
+            Add(hatch, h.Layer, h.Owner, h.Part);
             hatch.ColorIndex = st.HatchColor;
             hatch.PatternScale = st.HatchScale;           // 패턴 지정 전에 축척을 넣어야 반영된다
             hatch.SetHatchPattern(HatchPatternType.PreDefined, st.HatchPattern);

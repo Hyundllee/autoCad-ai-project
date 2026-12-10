@@ -82,10 +82,10 @@ namespace AiCad
             return true;
         }
 
-        /// <summary>도면에서 선택된 객체 중 AI 가구의 id들</summary>
-        public List<string> SelectedFurniture()
+        /// <summary>도면에서 선택된 객체 중 AI 가구: 가구 id와 고른 부분들 (몇 번 통, 도어, 선반 …)</summary>
+        public List<Ai.Picked> SelectedFurniture()
         {
-            var ids = new List<string>();
+            var ids = new List<Ai.Picked>();
             try
             {
                 var sel = Doc.Editor.SelectImplied();
@@ -96,7 +96,12 @@ namespace AiCad
                     {
                         var ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
                         string owner = ent == null ? null : Drawer.OwnerOf(ent);
-                        if (!string.IsNullOrEmpty(owner) && !ids.Contains(owner)) ids.Add(owner);
+                        if (string.IsNullOrEmpty(owner)) continue;
+                        var pk = ids.Find(x => x.Id == owner);
+                        if (pk == null) ids.Add(pk = new Ai.Picked { Id = owner });
+                        pk.Count++;
+                        string part = Drawer.PartOf(ent);
+                        if (!string.IsNullOrEmpty(part) && !pk.Parts.Contains(part)) pk.Parts.Add(part);
                     }
                     tr.Commit();
                 }

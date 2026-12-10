@@ -91,6 +91,7 @@ namespace AiCad.Engine
             {
                 var ft = FurnitureTypes.All[Convert.ToString(specs[i]["type"], CultureInfo.InvariantCulture)];
                 canvas.Owner = Convert.ToString(specs[i]["id"], CultureInfo.InvariantCulture);
+                canvas.Part = null;
                 res.Info.Add(ft.Build(canvas, specs[i], i == 0 ? 0 : -i * gap));
                 res.Parts.Add(ft.Parts(rules, specs[i]));
             }

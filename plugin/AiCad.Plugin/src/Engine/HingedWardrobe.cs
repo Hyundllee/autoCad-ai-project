@@ -71,20 +71,22 @@ namespace AiCad.Engine
             double SWING = R.N("door.topview_swing_angle");
             Func<double, double> Y = v => oy + v;
 
-            void Walls(double wx)
+            void Walls(double wx, string view)
             {
+                d.SetPart(view, 0, "벽·바닥");
                 d.Rect("A-WALL", wx - WALL, Y(0), wx, Y(B_H)); d.Rect("A-WALL", wx + B_W, Y(0), wx + B_W + WALL, Y(B_H));
                 d.Hatch(wx - WALL, Y(0), wx, Y(B_H)); d.Hatch(wx + B_W, Y(0), wx + B_W + WALL, Y(B_H));
                 d.Line("A-FLOOR", wx - WALL, Y(0), wx + B_W + WALL, Y(0)); d.Line("A-FLOOR", wx, Y(B_H), wx + B_W, Y(B_H));
             }
 
             // ---------- 도어 도면 ----------
-            double ox = 0; Walls(ox);
+            double ox = 0; Walls(ox, "도어 도면");
             var xs = new List<double>();
             foreach (var x in c.door_x) xs.Add(ox + x);
             for (int i = 0; i < 2 * NCAB; i++)
             {
                 double a = xs[i], b = xs[i + 1];
+                d.SetPart("도어 도면", i / 2 + 1, $"도어 {i + 1}");
                 d.Rect("DOOR", a, Y(dy0), b, Y(dy1));
                 double hx = i % 2 == 0 ? a : b, ex = i % 2 == 0 ? b : a;
                 double mid = Y((dy0 + dy1) / 2);
@@ -92,9 +94,11 @@ namespace AiCad.Engine
                 if (i % 2 == 1)   // 통마다 오른쪽 도어: 여는 쪽(왼쪽 끝)에 손잡이
                 {
                     double h1 = a + HEDGE;
+                    d.SetPart("도어 도면", i / 2 + 1, "손잡이");
                     d.Rect("HANDLE", h1, Y(HY - HH / 2), h1 + HW, Y(HY + HH / 2));
                 }
             }
+            d.SetPart("도어 도면", NCAB, "손잡이");
             double hx1 = xs[xs.Count - 2] + HEDGE + HW;
             d.Dim(hx1, Y(0), hx1, Y(HY), hx1 + 120, Y(HY / 2));          // 손잡이 센터 높이
             var top = new List<double> { ox }; top.AddRange(xs); top.Add(ox + B_W);
@@ -103,32 +107,35 @@ namespace AiCad.Engine
             d.Title(ox + B_W / 2, Y(-R.N("style.title_offset")), $"도어 도면  W{I(B_W)} x H{I(B_H)} x D{I(B_D)}");
 
             // ---------- 몸통 도면 ----------
-            ox = R.N("layout.interior_offset_x"); Walls(ox);
+            ox = R.N("layout.interior_offset_x"); Walls(ox, "몸통 도면");
             double labDy = R.N("style.label_above_shelf"), inner = R.N("dimension.inner_offset");
 
-            void Shelves(double il, double ir, double ib, double it, double? dimX)
+            void Shelves(double il, double ir, double ib, double it, double? dimX, int cn, string sec)
             {
                 double g = (it - ib - NSH * T) / (NSH + 1), y = ib;
                 for (int k = 0; k < NSH; k++)
                 {
                     double ys = y + g;
+                    d.SetPart("몸통 도면", cn, $"{sec} 선반 {k + 1}");
                     d.Rect("SHELF", il, Y(ys), ir, Y(ys + T));
                     d.Text((il + ir) / 2, Y(ys + T + labDy), R.S("labels.movable_shelf"));
                     if (dimX.HasValue) d.Dim(dimX.Value, Y(y), dimX.Value, Y(ys), dimX.Value - inner, Y((y + ys) / 2));
                     y = ys + T;
                 }
+                d.SetPart("몸통 도면", cn, sec + " 맨 위 칸");
                 if (dimX.HasValue) d.Dim(dimX.Value, Y(y), dimX.Value, Y(it), dimX.Value - inner, Y((y + it) / 2));
             }
 
             for (int ci = 0; ci < NCAB; ci++)
             {
                 double L = ox + c.cab_x[ci], Rr = ox + c.cab_x[ci + 1], il = L + T, ir = Rr - T, ym = cy0 + LOW;
-                foreach (var a in new[] { new[] { L, cy0, il, dy1 }, new[] { ir, cy0, Rr, dy1 },
-                                          new[] { il, cy0, ir, cy0 + T }, new[] { il, ym - T, ir, ym },     // 하부장 바닥/천판
-                                          new[] { il, ym, ir, ym + T }, new[] { il, dy1 - T, ir, dy1 } })  // 상부장 바닥/천판
-                    d.Rect("CARCASS", a[0], Y(a[1]), a[2], Y(a[3]));
+                var boards = new[] { new[] { L, cy0, il, dy1 }, new[] { ir, cy0, Rr, dy1 },
+                                     new[] { il, cy0, ir, cy0 + T }, new[] { il, ym - T, ir, ym },     // 하부장 바닥/천판
+                                     new[] { il, ym, ir, ym + T }, new[] { il, dy1 - T, ir, dy1 } };  // 상부장 바닥/천판
+                var names = new[] { "왼쪽 측판", "오른쪽 측판", "하부장 바닥판", "하부장 천판(분절 경계)", "상부장 바닥판(분절 경계)", "상부장 천판" };
+                for (int k = 0; k < boards.Length; k++) { var a = boards[k]; d.SetPart("몸통 도면", ci + 1, names[k]); d.Rect("CARCASS", a[0], Y(a[1]), a[2], Y(a[3])); }
                 double? dx = ci == NCAB - 1 ? il + 80 : (double?)null;
-                Shelves(il, ir, cy0 + T, ym - T, dx); Shelves(il, ir, ym + T, dy1 - T, dx);
+                Shelves(il, ir, cy0 + T, ym - T, dx, ci + 1, "하부장"); Shelves(il, ir, ym + T, dy1 - T, dx, ci + 1, "상부장");
             }
             var top2 = new List<double> { ox };
             foreach (var x in c.cab_x) top2.Add(ox + x);
@@ -142,17 +149,20 @@ namespace AiCad.Engine
             double CD = c.CD;
             var walls3 = new[] { new[] { ox - WALL, P(0), ox + B_W + WALL, P(-WALL) },
                                  new[] { ox - WALL, P(B_D), ox, P(0) }, new[] { ox + B_W, P(B_D), ox + B_W + WALL, P(0) } };
+            d.SetPart("TOP VIEW", 0, "벽");
             foreach (var a in walls3) d.Rect("A-WALL", a[0], a[1], a[2], a[3]);
             foreach (var a in walls3) d.Hatch(a[0], a[1], a[2], a[3]);
             for (int ci = 0; ci < NCAB; ci++)
             {
                 double L = ox + c.cab_x[ci], Rr = ox + c.cab_x[ci + 1];
+                d.SetPart("TOP VIEW", ci + 1, "몸통");
                 d.Rect("CARCASS", L, P(CD), Rr, P(0)); d.Rect("CARCASS", L, P(CD), L + T, P(0)); d.Rect("CARCASS", Rr - T, P(CD), Rr, P(0));
             }
             double ca = Math.Cos(SWING * Math.PI / 180), sa = Math.Sin(SWING * Math.PI / 180);
             for (int i = 0; i < 2 * NCAB; i++)
             {
                 double a = ox + c.door_x[i], b = ox + c.door_x[i + 1], w = b - a;
+                d.SetPart("TOP VIEW", i / 2 + 1, $"도어 {i + 1}");
                 d.Rect("DOOR", a, P(B_D), b, P(CD));
                 double yf = P(B_D);
                 // 열림 표시: 힌지에서 살짝 열린 점선 + 끝 짧은 원호

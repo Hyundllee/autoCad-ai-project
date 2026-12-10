@@ -10,14 +10,33 @@ namespace AiCad.Ai
     /// AI가 쓰는 도구. AI는 가구 사양(값)만 정하고, 치수·좌표 계산은 항상 도면 엔진이 한다.
     /// 바꾸는 도구는 복사본에 먼저 적용해서 검사하고, 통과했을 때만 실제 가구 목록과 도면에 반영한다.
     /// </summary>
+    /// <summary>도면에서 고른 AI 가구 하나: id, 고른 부분 이름들, 고른 객체 수</summary>
+    public sealed class Picked
+    {
+        public string Id;
+        public List<string> Parts = new List<string>();
+        public int Count;
+
+        public const int MaxParts = 15;
+
+        /// <summary>AI에게 보낼 한 줄 (부분이 많으면 줄임)</summary>
+        public string Describe()
+        {
+            if (Parts.Count == 0) return $"{Id}: 가구 전체(부분 정보 없음 — AIREDRAW로 다시 그리면 생김)";
+            var shown = Parts.Take(MaxParts).ToList();
+            string more = Parts.Count > MaxParts ? $" 외 {Parts.Count - MaxParts}곳" : "";
+            return $"{Id}: " + string.Join(" / ", shown) + more;
+        }
+    }
+
     public sealed class DrawingTools
     {
         public Project Project;
         public readonly Rules Rules;
         /// <summary>가구 목록이 바뀌었을 때 도면을 다시 그리는 콜백 (AutoCAD에서는 Drawer로 그림)</summary>
         public Action<Project, BuildResult> OnChanged;
-        /// <summary>도면에서 사용자가 선택한 AI 가구 id들 (없으면 null)</summary>
-        public Func<List<string>> GetSelection;
+        /// <summary>도면에서 사용자가 선택한 AI 가구와 부분들 (없으면 null)</summary>
+        public Func<List<Picked>> GetSelection;
 
         public DrawingTools(Project project, Rules rules)
         {
@@ -71,7 +90,7 @@ namespace AiCad.Ai
             defs.Add(new ToolDef
             {
                 Name = "get_selection",
-                Description = "도면에서 사용자가 선택한 가구 id. '이거', '선택한 것'이라고 할 때.",
+                Description = "도면에서 지금 선택된 가구 id와 부분(몇 번 통, 도어 n, 하부장 선반 n, 측판 등). 안내문의 '지금 선택'이 없거나 오래됐을 때만.",
                 Schema = Obj(new Dictionary<string, object>(), new List<object>()),
             });
             return defs;
@@ -209,11 +228,12 @@ namespace AiCad.Ai
 
         private string Selection()
         {
-            var ids = GetSelection?.Invoke();
+            var sel = GetSelection?.Invoke() ?? new List<Picked>();
             return Ok(new Dictionary<string, object>
             {
-                { "selected_ids", (ids ?? new List<string>()).Cast<object>().ToList() },
-                { "note", ids == null || ids.Count == 0 ? "선택된 AI 가구가 없습니다. 사용자에게 어떤 가구인지 물어보세요." : "" },
+                { "selected", sel.Select(p => (object)new Dictionary<string, object>
+                    { { "id", p.Id }, { "parts", p.Parts.Take(Picked.MaxParts).Cast<object>().ToList() }, { "objects", p.Count } }).ToList() },
+                { "note", sel.Count == 0 ? "선택된 AI 가구가 없습니다. 사용자에게 어떤 가구인지 물어보세요." : "" },
             });
         }
     }

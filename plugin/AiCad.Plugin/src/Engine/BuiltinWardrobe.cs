@@ -75,21 +75,24 @@ namespace AiCad.Engine
             double WALL = R.N("layout.wall_t");
             Func<double, double> Y = v => oy + v;
 
-            void Walls(double ox)
+            void Walls(double ox, string view)
             {
+                d.SetPart(view, 0, "벽·바닥");
                 d.Rect("A-WALL", ox - WALL, Y(0), ox, Y(H)); d.Rect("A-WALL", ox + W, Y(0), ox + W + WALL, Y(H));
                 d.Hatch(ox - WALL, Y(0), ox, Y(H)); d.Hatch(ox + W, Y(0), ox + W + WALL, Y(H));
                 d.Line("A-FLOOR", ox - WALL, Y(0), ox + W + WALL, Y(0)); d.Line("A-FLOOR", ox, Y(H), ox + W, Y(H));
-                d.Rect("FILLER", ox, Y(y0), ox + F, Y(y1)); d.Rect("FILLER", ox + W - F, Y(y0), ox + W, Y(y1));
+                d.SetPart(view, 0, "왼쪽 마감재"); d.Rect("FILLER", ox, Y(y0), ox + F, Y(y1));
+                d.SetPart(view, 0, "오른쪽 마감재"); d.Rect("FILLER", ox + W - F, Y(y0), ox + W, Y(y1));
             }
 
             // ---------- 정면도 (도어) ----------
-            Walls(0);
+            Walls(0, "도어 도면");
             var xs = new List<double>();
             for (int i = 0; i <= NDOOR; i++) xs.Add(F + i * DW);
             for (int i = 0; i < NDOOR; i++)
             {
                 double a = xs[i], b = xs[i + 1];
+                d.SetPart("도어 도면", 0, $"도어 {i + 1}");
                 d.Rect("DOOR", a, Y(y0), b, Y(y1));
                 double hx = i % 2 == 0 ? a : b, ex = i % 2 == 0 ? b : a;   // 쌍문: 왼쪽 문 좌힌지 / 오른쪽 문 우힌지
                 double mid = Y((y0 + y1) / 2);
@@ -102,7 +105,7 @@ namespace AiCad.Engine
 
             // ---------- 내부도 (몸통) ----------
             double ox2 = R.N("layout.interior_offset_x");
-            Walls(ox2);
+            Walls(ox2, "몸통 도면");
             double yb = yc0 + T, ys_a = yc0 + LOWER - T, ys_b = yc0 + LOWER + T;
             double yt = y1 - T, yh = yt - HEAD, ys2 = yh - T;
             var gar = spec.ContainsKey("garments") ? Sp.Obj(spec, "garments") : null;
@@ -111,14 +114,21 @@ namespace AiCad.Engine
             for (int ci = 0; ci < NCAB; ci++)
             {
                 double L = ox2 + F + ci * CW, Rr = L + CW, il = L + T, ir = Rr - T;
-                foreach (var a in new[] { new[] { L, yc0, il, y1 }, new[] { ir, yc0, Rr, y1 }, new[] { il, yc0, ir, yb }, new[] { il, yt, ir, y1 },
-                                          new[] { il, ys_a, ir, ys_a + T }, new[] { il, ys_a + T, ir, ys_b } })   // 분절 경계: 판 2장
-                    d.Rect("CARCASS", a[0], Y(a[1]), a[2], Y(a[3]));
+                int cn = ci + 1; const string V = "몸통 도면";
+                var boards = new[] { new[] { L, yc0, il, y1 }, new[] { ir, yc0, Rr, y1 }, new[] { il, yc0, ir, yb }, new[] { il, yt, ir, y1 },
+                                     new[] { il, ys_a, ir, ys_a + T }, new[] { il, ys_a + T, ir, ys_b } };   // 분절 경계: 판 2장
+                var names = new[] { "왼쪽 측판", "오른쪽 측판", "하부장 바닥판", "상부장 천판", "하부장 천판(분절 경계)", "상부장 바닥판(분절 경계)" };
+                for (int k = 0; k < boards.Length; k++) { var a = boards[k]; d.SetPart(V, cn, names[k]); d.Rect("CARCASS", a[0], Y(a[1]), a[2], Y(a[3])); }
+                d.SetPart(V, cn, "이동선반(머릿장 아래)");
                 d.Rect("SHELF", il, Y(ys2), ir, Y(yh));
                 d.Text((L + Rr) / 2, Y(yh + labDy), R.S("labels.movable_shelf"));
+                d.SetPart(V, cn, "머릿장");
                 d.Dim(il + 80, Y(yh), il + 80, Y(yt), il + 60, Y((yh + yt) / 2));    // 머릿장 내부
+                d.SetPart(V, cn, "상부장 옷봉");
                 double cUp = Symbols.Rod(d, il, ir, Y(ys2));
+                d.SetPart(V, cn, "하부장 옷봉");
                 Symbols.Rod(d, il, ir, Y(ys_a));
+                d.SetPart(V, cn, "의류 표현");
                 if (gar != null && ci == Sp.I(gar, "cabinet") - 1)
                     foreach (var gx in Sp.Arr(gar, "offsets")) Symbols.Garment(d, il + Convert.ToDouble(gx), cUp);
                 if (drw != null && ci == Sp.I(drw, "cabinet") - 1)
@@ -126,8 +136,11 @@ namespace AiCad.Engine
                     // 서랍 도어 + 손 넣는 공간 + 몸통 두께 선반 ('고정선반' 메모 없음)
                     double fill = R.N("drawer.side_filler");
                     double dl = il + fill, dr = ir - fill, dt = yb + Sp.D(drw, "h"), st = dt + R.N("drawer.hand_space");
+                    d.SetPart(V, cn, "서랍 옆 마감재");
                     d.Rect("FILLER", il, Y(yb), dl, Y(dt)); d.Rect("FILLER", dr, Y(yb), ir, Y(dt));
-                    d.Rect("DRAWER", dl, Y(yb), dr, Y(dt)); d.Rect("SHELF", il, Y(st), ir, Y(st + T));
+                    d.SetPart(V, cn, "서랍"); d.Rect("DRAWER", dl, Y(yb), dr, Y(dt));
+                    d.SetPart(V, cn, "서랍 위 선반"); d.Rect("SHELF", il, Y(st), ir, Y(st + T));
+                    d.SetPart(V, cn, "서랍");
                     double cx = (dl + dr) / 2, vt = R.N("drawer.v_top_inset"), vb = R.N("drawer.v_bottom_inset");
                     d.Line("DRAWER-V", dl, Y(dt - vt), cx, Y(yb + vb)); d.Line("DRAWER-V", dr, Y(dt - vt), cx, Y(yb + vb));
                     d.Text(cx, Y(dt - 60), R.S("drawer.label"));

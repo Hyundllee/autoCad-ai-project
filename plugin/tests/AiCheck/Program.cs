@@ -107,6 +107,27 @@ class P {
       catch (AiError e) { Check(e.Message.Contains("실행 파일이 없습니다"), "잘못된 경로 안내"); }
       Check(Pricing.Krw(new ClaudeCodeProvider("", ""), a4.LastUsage) == null, "구독 방식은 원 단위 비용 표시 안 함");
     }
+    Console.WriteLine("[선택한 부분]");
+    {
+      var t5 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "sample.json"))), Rules.Default());
+      var br5 = t5.Project.Build(t5.Rules); var dd = br5.Drawing;
+      var allParts = dd.Rects.Select(x => x.Part).Concat(dd.Lines.Select(x => x.Part)).Concat(dd.Plines.Select(x => x.Part)).Concat(dd.Arcs.Select(x => x.Part))
+                     .Concat(dd.Hatches.Select(x => x.Part)).Concat(dd.Dims.Select(x => x.Part)).Concat(dd.Texts.Select(x => x.Part)).ToList();
+      Check(allParts.All(x => !string.IsNullOrEmpty(x)), $"모든 객체에 부분 이름 ({allParts.Count}개)");
+      foreach (var want in new[] { "도어 도면 · 도어 3", "몸통 도면 · 2번 통 · 서랍", "몸통 도면 · 1번 통 · 상부장 옷봉", "몸통 도면 · 1번 통 · 의류 표현",
+                                   "도어 도면 · 2번 통 · 손잡이", "몸통 도면 · 3번 통 · 상부장 선반 2", "TOP VIEW · 1번 통 · 도어 2", "도면 제목", "치수" })
+        Check(allParts.Contains(want), "부분 있음: " + want);
+      Console.WriteLine("    예: " + string.Join(" | ", allParts.Distinct().Where(x => x.Contains("2번 통")).Take(8)));
+      t5.GetSelection = () => new System.Collections.Generic.List<Picked> { new Picked { Id = "가구2", Count = 2, Parts = { "몸통 도면 · 2번 통 · 하부장 선반 1" } } };
+      var as5 = new Assistant(new Fake(), t5);
+      string dyn = as5.Prompt().Dynamic;
+      Check(dyn.Contains("## 지금 선택") && dyn.Contains("가구2: 몸통 도면 · 2번 통 · 하부장 선반 1"), "선택한 부분이 안내문(변동 부분)에 들어감");
+      Check(!as5.Prompt().Static.Contains("## 지금 선택"), "고정 안내문은 그대로 (캐시 유지)");
+      string selRes = t5.Execute(new ToolCall { Id = "s", Name = "get_selection" }, out bool _c);
+      Check(selRes.Contains("\"parts\":[\"몸통 도면 · 2번 통 · 하부장 선반 1\"]"), "get_selection: 부분 목록");
+      t5.GetSelection = () => new System.Collections.Generic.List<Picked>();
+      Check(!as5.Prompt().Dynamic.Contains("지금 선택"), "선택 없으면 안내문에 없음");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));
