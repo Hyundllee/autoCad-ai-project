@@ -139,10 +139,10 @@ namespace AiCad.Ui
         private void UpdateStatus()
         {
             string p = AiSettings.Provider;
-            bool hasKey = AiSettings.HasKey(p);
+            bool ready = AiSettings.Ready(p);
             string model = session?.Assistant.Provider?.Model ?? "";
-            string ai = (p == AiSettings.OpenAI ? "OpenAI" : "Claude") + (model.Length > 0 ? " · " + model : "");
-            if (!hasKey) status.Set(Theme.Warn, ai + " · API 키 없음 — [⚙ 설정]에서 입력");
+            string ai = (p == AiSettings.OpenAI ? "OpenAI" : p == AiSettings.ClaudeCode ? "Claude 구독" : "Claude") + (model.Length > 0 ? " · " + model : "");
+            if (!ready) status.Set(Theme.Warn, ai + (p == AiSettings.ClaudeCode ? " · Claude Code를 찾을 수 없음 — [⚙ 설정] 확인" : " · API 키 없음 — [⚙ 설정]에서 입력"));
             else if (session == null) status.Set(Theme.Muted, ai + " · 열린 도면 없음");
             else if (busy) status.Set(Theme.Accent, ai + " · 작업 중…");
             else status.Set(Theme.Ok, $"{ai} · 가구 {session.Tools.Project.Furniture.Count}개" + CostText());
@@ -155,6 +155,7 @@ namespace AiCad.Ui
         {
             var a = session?.Assistant;
             if (a == null || a.TotalUsage.Calls == 0) return "";
+            if (a.Provider is ClaudeCodeProvider) return " · 구독 사용량에서 차감";
             string last = Pricing.Text(Pricing.Krw(a.Provider, a.LastUsage));
             string total = Pricing.Text(Pricing.Krw(a.Provider, a.TotalUsage));
             if (last == null) return $" · 이번 {a.LastUsage.Input + a.LastUsage.CacheRead + a.LastUsage.Output:#,##0} 토큰";
@@ -218,9 +219,11 @@ namespace AiCad.Ui
             text = (text ?? "").Trim();
             if (busy || text.Length == 0) return;
             if (session == null) { chat.Add(new Bubble("error", "열린 도면이 없습니다. 도면을 연 뒤 다시 시도하세요.")); return; }
-            if (!AiSettings.HasKey(AiSettings.Provider))
+            if (!AiSettings.Ready(AiSettings.Provider))
             {
-                chat.Add(new Bubble("error", "API 키가 없습니다. [⚙ 설정]에서 사용할 AI와 API 키를 넣어 주세요."));
+                chat.Add(new Bubble("error", AiSettings.Provider == AiSettings.ClaudeCode
+                    ? "Claude Code(claude)를 찾지 못했습니다. Claude Code를 설치·로그인하거나 [⚙ 설정]에서 실행 파일 위치를 넣어 주세요."
+                    : "API 키가 없습니다. [⚙ 설정]에서 사용할 AI와 API 키를 넣어 주세요."));
                 OpenSettings();
                 return;
             }

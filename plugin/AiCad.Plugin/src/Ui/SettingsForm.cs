@@ -23,7 +23,10 @@ namespace AiCad.Ui
 
         private readonly List<ProviderInfo> providers;
         private ProviderInfo current;
-        private readonly ProviderCard claudeCard, openaiCard;
+        private readonly ProviderCard[] cards;
+        private readonly Label keyLabel, note;
+        private readonly FieldBox exe = new FieldBox(false);
+        private PillButton[] presetButtons;
         private readonly Label fieldsTitle = new Label();
         private readonly FieldBox model = new FieldBox(false), key = new FieldBox(true);
         private readonly LinkLabel keyLink = new LinkLabel();
@@ -38,13 +41,18 @@ namespace AiCad.Ui
             {
                 new ProviderInfo
                 {
-                    Id = AiSettings.Claude, Name = "Claude", Company = "  Anthropic", DefaultModel = ClaudeProvider.DefaultModel,
-                    Desc = "도면 수정에 잘 맞아요 (추천)", KeyUrl = "https://console.anthropic.com/settings/keys", KeyHint = "sk-ant-…",
+                    Id = AiSettings.Claude, Name = "Claude API", Company = "", DefaultModel = ClaudeProvider.DefaultModel,
+                    Desc = "API 키\n쓴 만큼 결제", KeyUrl = "https://console.anthropic.com/settings/keys", KeyHint = "sk-ant-…",
                 },
                 new ProviderInfo
                 {
-                    Id = AiSettings.OpenAI, Name = "OpenAI", Company = "  ChatGPT", DefaultModel = OpenAiProvider.DefaultModel,
-                    Desc = "ChatGPT 회사의 API", KeyUrl = "https://platform.openai.com/api-keys", KeyHint = "sk-…",
+                    Id = AiSettings.ClaudeCode, Name = "Claude 구독", Company = "", DefaultModel = ClaudeCodeProvider.DefaultModel,
+                    Desc = "내 Pro·Max 요금제\n개인용", KeyUrl = "https://docs.claude.com/en/docs/claude-code/setup", KeyHint = "",
+                },
+                new ProviderInfo
+                {
+                    Id = AiSettings.OpenAI, Name = "OpenAI API", Company = "", DefaultModel = OpenAiProvider.DefaultModel,
+                    Desc = "ChatGPT 회사\nAPI 키", KeyUrl = "https://platform.openai.com/api-keys", KeyHint = "sk-…",
                 },
             };
             foreach (var p in providers) { p.Model = AiSettings.Model(p.Id); p.HasSavedKey = AiSettings.HasKey(p.Id); p.Key = ""; }
@@ -57,31 +65,35 @@ namespace AiCad.Ui
             MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(480, 610);
+            ClientSize = new Size(480, 620);
 
             int x = 22, w = 436, y = 18;
             var title = new Label { Text = "AI 연결 설정", Font = Theme.Title, ForeColor = Theme.Text, AutoSize = true, Location = new Point(x, y) };
             var sub = new Label
             {
-                Text = "사용할 AI를 고르고 API 키를 넣어 주세요.\n요금은 각 AI 회사 계정으로 쓴 만큼 청구돼요.",
+                Text = "사용할 AI를 고르세요. API 키 방식은 쓴 만큼 청구되고,\n'Claude 구독'은 이미 결제한 Claude 요금제 안에서 써요 (개인용).",
                 Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = false, Location = new Point(x, y + 30), Size = new Size(w, 36),
             };
             y += 76;
 
-            int cw = (w - 10) / 2;
-            claudeCard = new ProviderCard(providers[0]) { Location = new Point(x, y), Size = new Size(cw, 74) };
-            openaiCard = new ProviderCard(providers[1]) { Location = new Point(x + cw + 10, y), Size = new Size(cw, 74) };
-            claudeCard.Click += (s, e) => Select(providers[0]);
-            openaiCard.Click += (s, e) => Select(providers[1]);
-            y += 90;
+            int cw = (w - 16) / 3;
+            cards = new ProviderCard[providers.Count];
+            for (int i = 0; i < providers.Count; i++)
+            {
+                var pi = providers[i];
+                cards[i] = new ProviderCard(pi) { Location = new Point(x + i * (cw + 8), y), Size = new Size(cw, 82) };
+                cards[i].Click += (s, e) => Select(pi);
+            }
+            y += 98;
 
             fieldsTitle.Font = Theme.Bold; fieldsTitle.ForeColor = Theme.Text; fieldsTitle.AutoSize = true; fieldsTitle.Location = new Point(x, y);
             y += 32;
-            var keyLabel = Caption("API 키", x, y);
+            keyLabel = Caption("API 키", x, y);
             keyState.Font = Theme.Small; keyState.AutoSize = true;
-            keyState.Location = new Point(x + TextRenderer.MeasureText("API 키", Theme.Small).Width + 8, y);
             y += 22;
             key.Location = new Point(x, y); key.Size = new Size(w, 38);
+            exe.Location = key.Location; exe.Size = key.Size;   // 구독 방식에서는 키 대신 claude 실행 파일 위치
+            exe.Value = AiSettings.ClaudeExe;
             y += 44;
             keyLink.Font = Theme.Small; keyLink.AutoSize = true; keyLink.Location = new Point(x, y);
             keyLink.LinkColor = Theme.AccentHover; keyLink.ActiveLinkColor = Theme.Accent; keyLink.VisitedLinkColor = Theme.AccentHover;
@@ -92,11 +104,17 @@ namespace AiCad.Ui
             model.Location = new Point(x, y); model.Size = new Size(w, 38);
             y += 44;
             presets.Location = new Point(x, y); presets.Size = new Size(w, 32); presets.BackColor = Theme.Bg; presets.WrapContents = false;
-            foreach (var pr in new[] { new[] { "Haiku · 아주 저렴", "claude-haiku-5-5" }, new[] { "Sonnet · 기본", "" }, new[] { "Opus · 고급(2배)", "claude-opus-5-5" } })
+            presetButtons = new[] { new PillButton("Haiku · 가벼움"), new PillButton("Sonnet · 기본"), new PillButton("Opus · 고급") };
+            for (int i = 0; i < presetButtons.Length; i++)
             {
-                var b = new PillButton(pr[0]); string m = pr[1];
-                b.Click += (s2, e2) => { model.Value = m; ShowResult(Theme.Muted, m.Length == 0 ? "기본 모델(Sonnet)을 써요." : $"{m} 모델을 써요."); };
-                presets.Controls.Add(b);
+                int idx = i;
+                presetButtons[i].Click += (s2, e2) =>
+                {
+                    string m = PresetModel(current.Id, idx);
+                    model.Value = m;
+                    ShowResult(Theme.Muted, m.Length == 0 ? $"기본 모델({current.DefaultModel})을 써요." : $"{m} 모델을 써요.");
+                };
+                presets.Controls.Add(presetButtons[i]);
             }
             y += 42;
 
@@ -107,9 +125,8 @@ namespace AiCad.Ui
             testResult.Size = new Size(w - test.Width - 10, 44);
 
             var line = new Panel { BackColor = Theme.Border, Location = new Point(0, ClientSize.Height - 104), Size = new Size(ClientSize.Width, 1) };
-            var note = new Label
+            note = new Label
             {
-                Text = "API 키는 이 PC의 Windows 계정으로 암호화해서 저장해요.\n다른 사람에게 보내거나 채팅에 붙여넣지 마세요.",
                 Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = false, Size = new Size(w, 36), Location = new Point(x, ClientSize.Height - 92),
             };
             var save = new PillButton("저장", true);
@@ -120,11 +137,12 @@ namespace AiCad.Ui
             save.Click += (s, e) => { SaveAll(); DialogResult = DialogResult.OK; Close(); };
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
 
-            Controls.AddRange(new Control[] { title, sub, claudeCard, openaiCard, fieldsTitle, keyLabel, keyState, key, keyLink, modelLabel, model, presets, test, testResult, line, note, save, cancel });
+            Controls.AddRange(cards);
+            Controls.AddRange(new Control[] { title, sub, fieldsTitle, keyLabel, keyState, key, exe, keyLink, modelLabel, model, presets, test, testResult, line, note, save, cancel });
             KeyPreview = true;
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
 
-            Select(AiSettings.Provider == AiSettings.OpenAI ? providers[1] : providers[0]);
+            Select(providers.Find(p => p.Id == AiSettings.Provider) ?? providers[0]);
         }
 
         private static Label Caption(string text, int x, int y)
@@ -137,28 +155,58 @@ namespace AiCad.Ui
             current.Key = key.Value;
         }
 
+        /// <summary>빠른 선택 버튼 → 모델 이름 (빈 값 = 기본 모델)</summary>
+        private static string PresetModel(string provider, int idx)
+        {
+            if (provider == AiSettings.ClaudeCode) return new[] { "haiku", "", "opus" }[idx];
+            return new[] { "claude-haiku-5-5", "", "claude-opus-5-5" }[idx];
+        }
+
         private void Select(ProviderInfo p)
         {
             Keep();
             current = p;
-            claudeCard.Selected = p == providers[0];
-            openaiCard.Selected = p == providers[1];
-            fieldsTitle.Text = $"{p.Name} 연결";
+            for (int i = 0; i < cards.Length; i++) cards[i].Selected = providers[i] == p;
+            bool sub = p.Id == AiSettings.ClaudeCode;
+            fieldsTitle.Text = sub ? "Claude 구독 연결 (Claude Code)" : $"{p.Name} 연결";
             model.Placeholder = "기본값: " + p.DefaultModel;
             model.Value = p.Model;
-            key.Placeholder = p.HasSavedKey ? "저장된 키 사용 중 (바꿀 때만 입력)" : $"여기에 키 붙여넣기 ({p.KeyHint})";
-            key.Value = p.Key;
-            keyState.Text = p.HasSavedKey ? "✓ 저장됨" : "· 아직 없음";
-            keyState.ForeColor = p.HasSavedKey ? Theme.Ok : Theme.Warn;
-            keyLink.Text = $"API 키 발급받기 → {new Uri(p.KeyUrl).Host}";
-            presets.Visible = p.Id == AiSettings.Claude;
+            key.Visible = !sub; exe.Visible = sub;
+            if (sub)
+            {
+                keyLabel.Text = "claude 실행 파일 (비워 두면 자동으로 찾기)";
+                exe.Placeholder = @"예: C:\Users\이름\.local\bin\claude.exe";
+                UpdateExeState();
+                keyLink.Text = "Claude Code 설치 방법 → docs.claude.com";
+                note.Text = "개인용이에요. 이 PC에 로그인한 내 Claude 계정의 요금제 한도 안에서 써요.\n다른 사람에게 배포·판매하는 버전에는 넣지 않아요.";
+            }
+            else
+            {
+                keyLabel.Text = "API 키";
+                key.Placeholder = p.HasSavedKey ? "저장된 키 사용 중 (바꿀 때만 입력)" : $"여기에 키 붙여넣기 ({p.KeyHint})";
+                key.Value = p.Key;
+                keyState.Text = p.HasSavedKey ? "✓ 저장됨" : "· 아직 없음";
+                keyState.ForeColor = p.HasSavedKey ? Theme.Ok : Theme.Warn;
+                keyLink.Text = $"API 키 발급받기 → {new Uri(p.KeyUrl).Host}";
+                note.Text = "API 키는 이 PC의 Windows 계정으로 암호화해서 저장해요.\n다른 사람에게 보내거나 채팅에 붙여넣지 마세요.";
+            }
+            keyState.Location = new Point(keyLabel.Left + TextRenderer.MeasureText(keyLabel.Text, Theme.Small).Width + 8, keyLabel.Top);
+            presets.Visible = p.Id != AiSettings.OpenAI;
             testResult.Text = "";
+        }
+
+        private void UpdateExeState()
+        {
+            string found = ClaudeCodeProvider.FindExe(exe.Value);
+            keyState.Text = found != null ? "✓ 찾음" : exe.Value.Length > 0 ? "· 파일 없음" : "· 못 찾음 (설치 필요)";
+            keyState.ForeColor = found != null ? Theme.Ok : Theme.Warn;
         }
 
         private void SaveAll()
         {
             Keep();
             AiSettings.Provider = current.Id;
+            AiSettings.ClaudeExe = exe.Value;
             foreach (var p in providers)
             {
                 AiSettings.SetModel(p.Id, p.Model);
@@ -170,14 +218,23 @@ namespace AiCad.Ui
         private async System.Threading.Tasks.Task TestAsync()
         {
             Keep();
-            string k = !string.IsNullOrWhiteSpace(current.Key) ? current.Key.Trim() : current.HasSavedKey ? AiSettings.Key(current.Id) : "";
-            if (string.IsNullOrEmpty(k)) { ShowResult(Theme.Warn, "API 키를 먼저 넣어 주세요."); return; }
-            IAiProvider prov = current.Id == AiSettings.OpenAI ? (IAiProvider)new OpenAiProvider(k, current.Model) : new ClaudeProvider(k, current.Model);
+            IAiProvider prov;
+            if (current.Id == AiSettings.ClaudeCode)
+            {
+                UpdateExeState();
+                prov = new ClaudeCodeProvider(exe.Value, current.Model);
+            }
+            else
+            {
+                string k = !string.IsNullOrWhiteSpace(current.Key) ? current.Key.Trim() : current.HasSavedKey ? AiSettings.Key(current.Id) : "";
+                if (string.IsNullOrEmpty(k)) { ShowResult(Theme.Warn, "API 키를 먼저 넣어 주세요."); return; }
+                prov = current.Id == AiSettings.OpenAI ? (IAiProvider)new OpenAiProvider(k, current.Model) : new ClaudeProvider(k, current.Model);
+            }
             test.Enabled = false;
             ShowResult(Theme.Muted, "확인 중…");
             try
             {
-                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40)))
+                using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(current.Id == AiSettings.ClaudeCode ? 90 : 40)))
                 {
                     await prov.SendAsync(new SystemPrompt("연결 확인용 요청이다. '확인'이라고만 답해라."),
                                          new List<ChatMessage> { ChatMessage.User("연결 확인") }, new List<ToolDef>(), cts.Token);
@@ -244,8 +301,9 @@ namespace AiCad.Ui
                 if (selected) using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, dot.X + 3, dot.Y + 3, 8, 8);
                 var nameSize = TextRenderer.MeasureText(info.Name, Theme.Bold);
                 TextRenderer.DrawText(g, info.Name, Theme.Bold, new Point(14, 11), Theme.Text);
-                TextRenderer.DrawText(g, info.Company, Theme.Small, new Point(14 + nameSize.Width - 4, 13), Theme.Muted);
-                TextRenderer.DrawText(g, info.Desc, Theme.Small, new Rectangle(14, 38, Width - 28, Height - 44), Theme.Muted, TextFormatFlags.WordBreak);
+                if (!string.IsNullOrEmpty(info.Company))
+                    TextRenderer.DrawText(g, info.Company, Theme.Small, new Point(14 + nameSize.Width - 4, 13), Theme.Muted);
+                TextRenderer.DrawText(g, info.Desc, Theme.Small, new Rectangle(14, 36, Width - 22, Height - 40), Theme.Muted, TextFormatFlags.WordBreak);
             }
         }
 

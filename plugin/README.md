@@ -32,6 +32,7 @@ AutoCAD 오른쪽에 붙는 **MOA CAD AI 도우미 패널**에서 말로 요청�
 
 1. `AICHAT` → 오른쪽에 패널이 열린다
 2. 처음 한 번 **[⚙ 설정]** → AI 카드 선택 → API 키 붙여넣기 → **[연결 테스트]** → 저장
+   - **Claude 구독(개인용)**: API 키 대신 내 Claude 요금제로 쓰기. PC에 Claude Code를 설치하고 PowerShell에서 `claude`를 한 번 실행해 로그인 → 설정에서 [Claude 구독] 카드 → [연결 테스트] → 저장. 판매·배포 버전에는 넣지 않음 ([자세히](../docs/ai-assistant.md#claude-구독-개인용-040))
    <img src="../docs/images/settings.png" width="300">
 3. 기존 가구가 있으면 `AIIMPORT` → `engine\projects\sample.json` (가구1·가구2)
 4. 패널에 요청을 쓰고 Enter (줄바꿈은 Shift+Enter)
@@ -125,4 +126,5 @@ AI·엔진 부분은 [docs/ai-assistant.md](../docs/ai-assistant.md) 참고.
 - [ ] AutoCAD 2027: 번들 자동 로드 (설치했지만 시작 시 로드되지 않음 → 원인 확인 중, 그동안 `NETLOAD`)
 - [x] 3단계: C# 엔진 = Python 엔진 (샘플 + 무작위 25개 + 오류 5종), AI 연결 가짜 서버 시험, .NET 4.x 기준 전체 컴파일 — 2026-12-09
 - [ ] 3단계: 실제 AutoCAD + 실제 API 키로 대화 (PC에서 확인 필요)
+- [ ] 0.4.0: Claude 구독(claude -p)으로 실제 대화 (PC에서 확인 필요)
 - [ ] AutoCAD 2023·2024·2025·2026 실행 확인 (테스트 배포 전 필수)

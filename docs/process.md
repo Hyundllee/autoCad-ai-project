@@ -1,6 +1,6 @@
 # 오토캐드 AI 어시스턴트 — 개발 프로세스
 
-> **현재 진행 상황**: 2단계 완료 ✅ · 3단계 코드 완료 🔧 (2026-12-09) — AI 채팅 패널, Claude·OpenAI 연결, C# 엔진. PC에서 실제 API 키로 확인 중 → 다음: 4단계 서버·구독. 구조: [ai-assistant.md](ai-assistant.md) 상세 기록은 [CHANGELOG.md](../CHANGELOG.md)
+> **현재 진행 상황**: 2단계 완료 ✅ · 3단계 코드 완료 🔧 (2026-12-09) — AI 채팅 패널, Claude·OpenAI 연결, C# 엔진. PC에서 실제 API 키로 확인 중. 0.4.0: 개인용 'Claude 구독'(claude -p) 연결 추가 → 다음: 4단계 서버·구독. 구조: [ai-assistant.md](ai-assistant.md) 상세 기록은 [CHANGELOG.md](../CHANGELOG.md)
 
 ## 1. 제품 개요
 

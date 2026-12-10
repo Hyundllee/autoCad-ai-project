@@ -69,12 +69,27 @@ namespace AiCad.Ui
     {
         public const string Claude = "claude";
         public const string OpenAI = "openai";
+        /// <summary>개인용: PC의 Claude Code(claude -p)로 내 Claude 구독 사용 (API 키 없음). 판매용에서는 뺀다.</summary>
+        public const string ClaudeCode = "claudecode";
+
+        private static string Norm(string v) => v == OpenAI ? OpenAI : v == ClaudeCode ? ClaudeCode : Claude;
 
         public static string Provider
         {
-            get { var v = Settings.Get("ai_provider"); return v == OpenAI ? OpenAI : Claude; }
-            set => Settings.Set("ai_provider", value == OpenAI ? OpenAI : Claude);
+            get => Norm(Settings.Get("ai_provider"));
+            set => Settings.Set("ai_provider", Norm(value));
         }
+
+        /// <summary>Claude Code 실행 파일 위치 (비우면 자동으로 찾음)</summary>
+        public static string ClaudeExe
+        {
+            get => Settings.Get("claude_exe") ?? "";
+            set => Settings.Set("claude_exe", (value ?? "").Trim().Trim('"'));
+        }
+
+        /// <summary>바로 쓸 수 있는지: API 방식은 키가 있어야, 구독 방식은 claude를 찾을 수 있어야</summary>
+        public static bool Ready(string provider)
+            => provider == ClaudeCode ? Ai.ClaudeCodeProvider.FindExe(ClaudeExe) != null : HasKey(provider);
 
         public static string Model(string provider) => Settings.Get("model_" + provider) ?? "";
         public static void SetModel(string provider, string model) => Settings.Set("model_" + provider, (model ?? "").Trim());
@@ -87,6 +102,7 @@ namespace AiCad.Ui
         {
             string p = Provider;
             if (p == OpenAI) return new Ai.OpenAiProvider(Key(OpenAI), Model(OpenAI));
+            if (p == ClaudeCode) return new Ai.ClaudeCodeProvider(ClaudeExe, Model(ClaudeCode));
             return new Ai.ClaudeProvider(Key(Claude), Model(Claude));
         }
     }

@@ -62,6 +62,51 @@ class P {
     }
     var noNet = new Assistant(new ClaudeProvider("k", "x") { BaseUrl = "http://127.0.0.1:1" }, tools);
     try { await noNet.RunAsync("안녕", CancellationToken.None); } catch (AiError e) { Check(e.Message.Contains("연결하지 못했습니다"), "연결 안 될 때 한글 안내"); }
+    Console.WriteLine("[Claude 구독 (claude -p, 가짜 claude)]");
+    {
+      string bin = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aicad_fakebin"); Directory.CreateDirectory(bin);
+      string fakeExe = System.IO.Path.Combine(bin, "claude");
+      File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "../../../fake_claude.py"), fakeExe, true);
+      System.Diagnostics.Process.Start("chmod", "+x " + fakeExe).WaitForExit();
+      string logf = System.IO.Path.Combine(bin, "log.json");
+      Environment.SetEnvironmentVariable("FAKE_LOG", logf);
+      Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "should-be-removed");
+      Environment.SetEnvironmentVariable("PATH", bin + System.IO.Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
+      Check(ClaudeCodeProvider.FindExe() == fakeExe, "PATH에서 claude 찾기");
+      var t4 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "sample.json"))), Rules.Default());
+      var a4 = new Assistant(new ClaudeCodeProvider("", ""), t4);
+      Environment.SetEnvironmentVariable("FAKE_MODE", "edit");
+      bool ch4 = await a4.RunAsync("가구2 선반 6개로", CancellationToken.None);
+      Check(ch4 && Convert.ToDouble(t4.Project.Find("가구2")["shelves_per_section"]) == 6 && a4.LastUsage.Calls == 1, "JSON 답의 도구 호출 실행 + 한 번에 끝");
+      Check(a4.LastUsage.CacheRead == 3000 && a4.LastUsage.Output == 40, "토큰 집계");
+      var lg = (System.Collections.Generic.Dictionary<string, object>)MiniJson.Parse(File.ReadAllText(logf));
+      var args = ((System.Collections.Generic.List<object>)lg["args"]).Select(x => (string)x).ToList();
+      int ti = args.IndexOf("--tools");
+      Check(args[0] == "-p" && ti >= 0 && args[ti + 1] == "" && args[args.IndexOf("--model") + 1] == "sonnet" && !args.Contains("--bare"), "인자: -p, 기본 도구 끔(--tools \"\"), 모델 sonnet, --bare 안 씀");
+      Check(args.Contains("--no-session-persistence") && args.Contains("--strict-mcp-config") && args[args.IndexOf("--output-format") + 1] == "json", "인자: 세션 안 남김, MCP 끔, JSON 출력");
+      Check(((string)lg["system"]).Contains("update_furniture") && ((string)lg["system"]).Contains("답하는 형식"), "안내문 파일에 도구 목록·답 형식");
+      Check(((string)lg["stdin"]).Contains("[사용자] 가구2 선반 6개로") && ((string)lg["stdin"]).Contains("## 지금 도면"), "입력에 지금 도면 + 대화");
+      Check(!(bool)lg["api_key_env"], "ANTHROPIC_API_KEY 빼고 실행 (구독으로 쓰게)");
+      Check(((string)lg["cwd"]).Contains("AiCadAssistant"), "빈 작업 폴더에서 실행");
+      Check(!Directory.GetFiles(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AiCadAssistant", "claude"), "system-*").Any(), "임시 안내문 파일 지움");
+      Environment.SetEnvironmentVariable("FAKE_MODE", "text");
+      await a4.RunAsync("하나 더 넣어줘", CancellationToken.None);
+      Check(a4.History.Last().Text == "벽 사이 폭이 얼마인가요?" && a4.History.Last().Calls.Count == 0, "``` 로 감싼 JSON도 읽기, 질문만 한 답");
+      lg = (System.Collections.Generic.Dictionary<string, object>)MiniJson.Parse(File.ReadAllText(logf));
+      Check(((string)lg["stdin"]).Contains("[도구 결과] update_furniture") && ((string)lg["stdin"]).Contains("[도우미] {"), "이전 도구 호출·결과도 대화에 포함");
+      Environment.SetEnvironmentVariable("FAKE_MODE", "plain");
+      var r5 = await new ClaudeCodeProvider("", "haiku").SendAsync(new SystemPrompt("x"), new System.Collections.Generic.List<ChatMessage> { ChatMessage.User("연결 확인") }, new System.Collections.Generic.List<ToolDef>(), CancellationToken.None);
+      Check(r5.Text == "확인" && r5.Calls.Count == 0, "JSON이 아닌 답은 글 그대로 (연결 테스트)");
+      foreach (var mode in new[] { "login", "crash" })
+      {
+        Environment.SetEnvironmentVariable("FAKE_MODE", mode);
+        try { await new ClaudeCodeProvider("", "").SendAsync(new SystemPrompt("x"), new System.Collections.Generic.List<ChatMessage> { ChatMessage.User("a") }, new System.Collections.Generic.List<ToolDef>(), CancellationToken.None); Check(false, mode + ": 오류가 나야 함"); }
+        catch (AiError e) { Console.WriteLine("    " + e.Message.Replace("\n", "\n    ")); Check(mode != "login" || e.Message.Contains("로그인"), mode + ": 한글 오류 안내"); }
+      }
+      try { await new ClaudeCodeProvider("/no/such/claude", "").SendAsync(new SystemPrompt("x"), new System.Collections.Generic.List<ChatMessage>(), new System.Collections.Generic.List<ToolDef>(), CancellationToken.None); }
+      catch (AiError e) { Check(e.Message.Contains("실행 파일이 없습니다"), "잘못된 경로 안내"); }
+      Check(Pricing.Krw(new ClaudeCodeProvider("", ""), a4.LastUsage) == null, "구독 방식은 원 단위 비용 표시 안 함");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));

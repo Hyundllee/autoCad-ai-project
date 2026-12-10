@@ -50,6 +50,26 @@
 - 요금은 각 AI 회사 계정으로 청구된다
 - 구독(ChatGPT Plus 등) 로그인은 아직 없음 → 4~5단계 (Claude는 외부 앱의 구독 로그인을 허용하지 않아 API 키만 가능)
 
+### Claude 구독 (개인용, 0.4.0)
+
+내 PC에 설치·로그인된 **Claude Code**(`claude -p`)를 플러그인이 대신 실행해서, 이미 결제한 Claude 요금제(Pro·Max 등) 한도 안에서 쓴다. API 키·추가 요금 없음.
+
+- **개인 사용 전용.** Anthropic은 다른 회사 제품이 고객의 Claude 구독(Free·Pro·Max) 로그인으로 요청을 대신 보내는 것을 허용하지 않는다. 판매·배포 버전에서는 이 연결을 빼고 API 키 방식만 둔다.
+- 준비: Claude Code 설치 → PowerShell에서 `claude` 실행해 내 Claude 계정으로 로그인 → `claude -p "안녕"`이 답하면 끝
+- 실행 방식 (`src/Ai/ClaudeCodeProvider.cs`)
+  - `claude -p --output-format json --model sonnet --system-prompt-file <안내문> --tools "" --strict-mcp-config --disable-slash-commands --no-session-persistence --max-turns 1`
+  - `--tools ""`: 파일 읽기·명령 실행 같은 Claude Code 기본 도구를 모두 끔. 도면은 플러그인 도구로만 바뀐다
+  - `--system-prompt-file`: Claude Code 기본 안내문 대신 우리 안내문(작도 규칙 + 도면 도구 목록 + 답 형식)
+  - `--bare`는 쓰지 않음 (bare는 구독 로그인을 쓰지 않고 API 키가 필요)
+  - 지금 도면 + 최근 대화는 표준 입력으로 보냄
+  - 빈 작업 폴더(`%TEMP%\AiCadAssistant\claude`)에서 실행 → 다른 폴더의 CLAUDE.md·hook이 끼어들지 않음
+  - `ANTHROPIC_API_KEY` 환경 변수는 빼고 실행 (있으면 구독 대신 API 요금으로 나감)
+- 도구 호출: AI가 `{"text":"…","calls":[{"name":"update_furniture","args":{…}}]}` JSON 글로 답 → 플러그인이 읽어서 기존 도구 실행 흐름(검사·되돌리기·한 번에 끝내기)에 그대로 태움. JSON이 아니면 글 전체를 답으로 표시
+- claude 실행 파일: 설정 칸이 비면 `%USERPROFILE%\.local\bin\claude.exe` → `%APPDATA%\npm\claude.cmd` → PATH 순서로 찾음
+- 비용 표시: 상태 줄에 "구독 사용량에서 차감" (원 단위 계산 안 함). 사용 한도는 claude.ai 계정 기준
+- 오류 안내: 설치 안 됨 / 로그인 필요 / 한도 초과 / 모델 이름 / 시간 초과(180초)를 한글로
+- 한계: 요청마다 claude 프로그램을 새로 띄우므로 API 방식보다 몇 초 느림
+
 ## AI 비용 줄이기
 
 | 방법 | 내용 |
@@ -82,6 +102,7 @@
 | `src/Engine/*` | 도면 엔진 C# (Python 엔진과 결과 동일 — `plugin/tests/run-checks.sh`로 확인) |
 | `src/Ai/AiTypes.cs` | 공통 대화 형식, HTTP, 한글 오류 |
 | `src/Ai/ClaudeProvider.cs`, `OpenAiProvider.cs` | 회사별 요청·응답 변환 |
+| `src/Ai/ClaudeCodeProvider.cs` | Claude 구독(개인용): `claude -p` 실행, JSON 답 → 도구 호출 |
 | `src/Ai/DrawingTools.cs` | AI 도구 정의와 실행 (검사 통과 시에만 반영) |
 | `src/Ai/Assistant.cs` | 대화 진행 (AI ↔ 도구 반복, 최대 12번), 시스템 안내문 |
 | `src/AiSession.cs` | 도면별 상태: 가구 목록, 대화, 되돌리기 |
