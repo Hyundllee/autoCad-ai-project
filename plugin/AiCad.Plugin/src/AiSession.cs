@@ -7,6 +7,7 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
+using Shape = AiCad.Engine.Shape;   // AutoCAD에도 Shape(모양 객체)가 있어서 이름을 정해 둠
 
 namespace AiCad
 {
