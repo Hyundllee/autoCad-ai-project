@@ -59,7 +59,7 @@ namespace AiCad.Ai
                 { "model", Model },
                 { "instructions", system.Combined },
                 { "input", ToInput(history) },
-                { "max_output_tokens", 8192 },
+                { "max_output_tokens", 2048 },
             };
             // 도구가 없으면(연결 테스트 등) tools 항목을 아예 보내지 않는다
             if (tools.Count > 0) req["tools"] = tools.Select(t => (object)new Dictionary<string, object>

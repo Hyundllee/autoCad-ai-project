@@ -29,7 +29,8 @@ namespace AiCad.Ai
             if (provider == null || u == null) return null;
             Rate r = provider is ClaudeProvider ? Claude(provider.Model) : null;
             if (r == null) return null;
-            double usd = (u.Input * r.In + u.CacheWrite * r.In * 1.25 + u.CacheRead * r.In * r.CacheReadMul + u.Output * r.Out) / 1e6;
+            int w1h = Math.Min(u.CacheWrite1h, u.CacheWrite), w5m = u.CacheWrite - w1h;
+            double usd = (u.Input * r.In + w5m * r.In * 1.25 + w1h * r.In * 2.0 + u.CacheRead * r.In * r.CacheReadMul + u.Output * r.Out) / 1e6;
             return usd * KrwPerUsd;
         }
 

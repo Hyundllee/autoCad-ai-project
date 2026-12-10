@@ -33,7 +33,7 @@ namespace AiCad.Ai
                 new ToolDef
                 {
                     Name = "list_furniture",
-                    Description = "현재 도면에 있는 가구 목록과 각 가구의 사양·계산 결과(통 폭, 하부장·상부장 높이 등)를 본다. 수정 전에 먼저 확인할 것.",
+                    Description = "가구 목록과 계산 결과를 다시 읽는다. 사용자가 도면을 직접 바꿨을 때만.",
                     Schema = Obj(new Dictionary<string, object>(), new List<object>()),
                 },
             };
@@ -42,37 +42,36 @@ namespace AiCad.Ai
                 defs.Add(new ToolDef
                 {
                     Name = "add_" + ft.TypeName,
-                    Description = $"{ft.Label}를 새로 추가하고 도면에 그린다. {ft.Description} 치수가 빠졌으면 추측하지 말고 사용자에게 물어볼 것.",
+                    Description = $"{ft.Label} 추가. {ft.Description}",
                     Schema = Schema.FurnitureSchema(ft),
                 });
             }
             defs.Add(new ToolDef
             {
                 Name = "update_furniture",
-                Description = "기존 가구의 사양 일부를 바꾸고 다시 그린다. changes에는 바꿀 항목만 넣는다. 선택 항목을 없애려면 값을 null로. " +
-                              "가능한 항목은 그 가구 종류의 add_ 도구 입력과 같다. 종류(type)는 바꿀 수 없다.",
+                Description = "가구 일부 수정. changes에 바꿀 항목만 (add_ 도구 입력과 같은 이름). 선택 항목 삭제는 null. type은 못 바꿈.",
                 Schema = Obj(new Dictionary<string, object>
                 {
                     { "id", Str("바꿀 가구의 id") },
-                    { "changes", new Dictionary<string, object> { { "type", "object" }, { "description", "바꿀 항목과 새 값. 예: {\"shelves_per_section\": 4}" } } },
+                    { "changes", new Dictionary<string, object> { { "type", "object" }, { "description", "예: {\"shelves_per_section\": 4}" } } },
                 }, new List<object> { "id", "changes" }),
             });
             defs.Add(new ToolDef
             {
                 Name = "remove_furniture",
-                Description = "가구 하나를 도면과 목록에서 지운다. 사용자가 분명히 지우라고 했을 때만 쓴다.",
+                Description = "가구 삭제. 사용자가 분명히 원할 때만.",
                 Schema = Obj(new Dictionary<string, object> { { "id", Str("지울 가구의 id") } }, new List<object> { "id" }),
             });
             defs.Add(new ToolDef
             {
                 Name = "get_cutlist",
-                Description = "재단표(판재 부재·두께·치수·수량)와 철물 목록을 본다. id를 주면 그 가구만.",
+                Description = "재단표(판재·철물). id 없으면 전체.",
                 Schema = Obj(new Dictionary<string, object> { { "id", Str("가구 id (없으면 전체)") } }, new List<object>()),
             });
             defs.Add(new ToolDef
             {
                 Name = "get_selection",
-                Description = "사용자가 오토캐드 도면에서 지금 선택해 둔 가구가 무엇인지 본다. 사용자가 '이거', '선택한 것'이라고 할 때 쓴다.",
+                Description = "도면에서 사용자가 선택한 가구 id. '이거', '선택한 것'이라고 할 때.",
                 Schema = Obj(new Dictionary<string, object>(), new List<object>()),
             });
             return defs;

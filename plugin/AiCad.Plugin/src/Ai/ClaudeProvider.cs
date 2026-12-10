@@ -44,6 +44,13 @@ namespace AiCad.Ai
                     pendingResults.Add(new Dictionary<string, object> { { "type", "tool_result" }, { "tool_use_id", m.ToolCallId }, { "content", m.Text ?? "" } });
                     continue;
                 }
+                if (m.Role == "user" && pendingResults != null)
+                {
+                    // 한 번에 끝낸 뒤의 다음 질문: 도구 결과와 새 질문을 한 user 메시지에 (역할이 번갈아 나오도록)
+                    pendingResults.Add(new Dictionary<string, object> { { "type", "text" }, { "text", m.Text ?? "" } });
+                    Flush();
+                    continue;
+                }
                 Flush();
                 if (m.Role == "user")
                 {
@@ -63,7 +70,12 @@ namespace AiCad.Ai
             return msgs;
         }
 
+        /// <summary>캐시 유지 시간: 도구 설명·고정 안내문은 1시간(쉬었다 와도 다시 저장하지 않게), 대화는 5분</summary>
+        public bool LongCache = true;
+
         private static Dictionary<string, object> Ephemeral() => new Dictionary<string, object> { { "type", "ephemeral" } };
+        private Dictionary<string, object> EphemeralLong()
+            => LongCache ? new Dictionary<string, object> { { "type", "ephemeral" }, { "ttl", "1h" } } : Ephemeral();
 
         /// <summary>
         /// 프롬프트 캐싱: 도구 설명 → 고정 안내문 → 대화 순서로 캐시 표시를 붙인다 (최대 3곳).
@@ -73,7 +85,7 @@ namespace AiCad.Ai
         {
             var sys = new List<object>
             {
-                new Dictionary<string, object> { { "type", "text" }, { "text", system.Static }, { "cache_control", Ephemeral() } },
+                new Dictionary<string, object> { { "type", "text" }, { "text", system.Static }, { "cache_control", EphemeralLong() } },
             };
             if (!string.IsNullOrEmpty(system.Dynamic))
                 sys.Add(new Dictionary<string, object> { { "type", "text" }, { "text", system.Dynamic } });
@@ -91,7 +103,7 @@ namespace AiCad.Ai
             var req = new Dictionary<string, object>
             {
                 { "model", Model },
-                { "max_tokens", 4096 },
+                { "max_tokens", 1024 },   // 답은 짧게 (출력은 입력보다 5배 비쌈)
                 { "system", sys },
                 { "messages", msgs },
             };
@@ -100,7 +112,7 @@ namespace AiCad.Ai
             {
                 var list = tools.Select(t => (object)new Dictionary<string, object>
                     { { "name", t.Name }, { "description", t.Description }, { "input_schema", t.Schema } }).ToList();
-                ((Dictionary<string, object>)list[list.Count - 1])["cache_control"] = Ephemeral();
+                ((Dictionary<string, object>)list[list.Count - 1])["cache_control"] = EphemeralLong();
                 req["tools"] = list;
             }
             return req;
@@ -133,6 +145,10 @@ namespace AiCad.Ai
                 if (ud.TryGetValue("output_tokens", out object ot) && ot != null) r.OutputTokens = (int)Convert.ToDouble(ot);
                 if (ud.TryGetValue("cache_read_input_tokens", out object cr) && cr != null) r.CacheRead = (int)Convert.ToDouble(cr);
                 if (ud.TryGetValue("cache_creation_input_tokens", out object cw) && cw != null) r.CacheWrite = (int)Convert.ToDouble(cw);
+                // 1시간 캐시 저장분은 단가가 다르다 (기본 입력의 2배, 5분은 1.25배)
+                if (ud.TryGetValue("cache_creation", out object cc) && cc is Dictionary<string, object> ccd &&
+                    ccd.TryGetValue("ephemeral_1h_input_tokens", out object h1) && h1 != null)
+                    r.CacheWrite1h = (int)Convert.ToDouble(h1);
             }
             return r;
         }

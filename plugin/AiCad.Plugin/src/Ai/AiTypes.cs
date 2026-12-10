@@ -40,7 +40,7 @@ namespace AiCad.Ai
         public List<ToolCall> Calls = new List<ToolCall>();
         public string StopReason;
         /// <summary>InputTokens = 캐시에 없던 입력, CacheRead = 캐시에서 싸게 읽은 입력, CacheWrite = 이번에 캐시에 저장한 입력</summary>
-        public int InputTokens, OutputTokens, CacheRead, CacheWrite;
+        public int InputTokens, OutputTokens, CacheRead, CacheWrite, CacheWrite1h;   // CacheWrite1h ⊂ CacheWrite
     }
 
     /// <summary>
@@ -59,9 +59,9 @@ namespace AiCad.Ai
     /// <summary>요청 한 번(사용자 글 하나)에 쓴 토큰 합계</summary>
     public sealed class Usage
     {
-        public int Input, Output, CacheRead, CacheWrite, Calls;
-        public void Add(AiReply r) { Input += r.InputTokens; Output += r.OutputTokens; CacheRead += r.CacheRead; CacheWrite += r.CacheWrite; Calls++; }
-        public void Add(Usage u) { Input += u.Input; Output += u.Output; CacheRead += u.CacheRead; CacheWrite += u.CacheWrite; Calls += u.Calls; }
+        public int Input, Output, CacheRead, CacheWrite, CacheWrite1h, Calls;
+        public void Add(AiReply r) { Input += r.InputTokens; Output += r.OutputTokens; CacheRead += r.CacheRead; CacheWrite += r.CacheWrite; CacheWrite1h += r.CacheWrite1h; Calls++; }
+        public void Add(Usage u) { Input += u.Input; Output += u.Output; CacheRead += u.CacheRead; CacheWrite += u.CacheWrite; CacheWrite1h += u.CacheWrite1h; Calls += u.Calls; }
     }
 
     /// <summary>AI 회사 연결 (Claude, OpenAI …)</summary>

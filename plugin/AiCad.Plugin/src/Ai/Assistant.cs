@@ -16,6 +16,8 @@ namespace AiCad.Ai
     public sealed class Assistant
     {
         public const int MaxSteps = 12;
+        /// <summary>도면 수정이 모두 성공하면 두 번째 AI 호출 없이 끝낸다</summary>
+        public bool FinishEarly = true;
         /// <summary>AI에게 보내는 최근 대화 수 (사용자 글 기준). 오래된 대화는 빼서 비용을 줄인다.</summary>
         public int MaxTurns = 6;
 
@@ -48,9 +50,10 @@ namespace AiCad.Ai
             sb.Append("- 벽 사이 폭·높이·깊이·통 수처럼 꼭 필요한 값이 빠졌으면 추측하지 말고 짧게 묻는다. 기본값이 있는 항목은 묻지 않는다.\n");
             sb.Append("- 지금 도면의 가구 목록과 계산 결과는 아래 '지금 도면' 부분에 이미 있다. list_furniture는 사용자가 도면을 직접 바꿨다고 할 때만 부른다.\n");
             sb.Append("- 기존 가구는 update_furniture로 바꿀 항목만 넘긴다. 여러 가구를 바꿀 땐 도구를 한 번에 여러 개 불러도 된다.\n");
+            sb.Append("- 도면을 바꾸는 도구(add_·update_furniture·remove_furniture)를 부를 때는 같은 응답에 사용자에게 보여줄 설명을 1~2줄로 함께 쓴다 (예: \"가구2 선반을 장마다 4개로 바꿀게요.\"). 도구가 모두 성공하면 그 설명이 그대로 보이고 계산된 치수는 도우미 화면이 따로 보여준다. 치수를 직접 계산해서 쓰지 않는다.\n");
             sb.Append("- 도구가 ok:false면 도면은 바뀌지 않은 것이다. 오류를 읽고 값을 고쳐 다시 하거나 사용자에게 묻는다.\n");
             sb.Append("- 가구 삭제는 사용자가 분명히 원할 때만.\n");
-            sb.Append("- 답은 채팅 말풍선에 보인다. 한국어로 2~4줄: 무엇을 바꿨는지, 주요 치수, 확인할 점. 마크다운 기호(**, #, 표) 없이 짧은 문장과 '- ' 목록만.\n");
+            sb.Append("- 답은 채팅 말풍선에 보인다. 한국어로 1~2줄, 꼭 필요할 때만 더. 마크다운 기호(**, #, 표) 없이 짧은 문장과 '- ' 목록만.\n");
             sb.Append("- 재단표 전체는 패널의 [재단표] 버튼, 취소는 [되돌리기] 버튼으로 할 수 있다고 필요할 때 안내한다.\n\n");
             sb.Append("## 작도 규칙 (엔진이 자동 적용)\n");
             sb.Append($"- 몸통 {Num(R.N("material.panel_t"))}T, 도어 {Num(R.N("door.thickness"))}T\n");
@@ -118,13 +121,24 @@ namespace AiCad.Ai
                     if (!string.IsNullOrWhiteSpace(reply.Text)) OnEvent?.Invoke("assistant", reply.Text.Trim());
                     if (reply.Calls.Count == 0) return anyChange;
 
+                    bool allEditsOk = reply.Calls.Count > 0 && !string.IsNullOrWhiteSpace(reply.Text);
+                    var summaries = new List<string>();
                     foreach (var call in reply.Calls)
                     {
                         OnEvent?.Invoke("tool", Describe(call));
                         string result = Tools.Execute(call, out bool changed);
                         anyChange |= changed;
-                        if (result.Contains("\"ok\":false")) OnEvent?.Invoke("tool", "   ↳ 반영 안 됨: " + FirstError(result));
+                        bool ok = !result.Contains("\"ok\":false");
+                        if (!ok) OnEvent?.Invoke("tool", "   ↳ 반영 안 됨: " + FirstError(result));
+                        else { string sm = ResultSummary(result); if (sm != null) summaries.Add(sm); }
+                        if (!ok || !IsEdit(call.Name)) allEditsOk = false;
                         History.Add(ChatMessage.ToolResult(call, result));
+                    }
+                    // 한 번에 끝내기: 도면 수정이 모두 성공했고 AI가 설명을 이미 썼으면, 결과를 다시 보내 답을 받지 않는다 (요금 절약)
+                    if (FinishEarly && allEditsOk)
+                    {
+                        foreach (var sm in summaries) OnEvent?.Invoke("tool", sm);
+                        return anyChange;
                     }
                 }
                 OnEvent?.Invoke("error", $"AI가 {MaxSteps}번 넘게 도구를 불러서 멈췄습니다. 요청을 조금 더 구체적으로 해 주세요.");
@@ -152,6 +166,38 @@ namespace AiCad.Ai
             if (History.Count > 0 && History[History.Count - 1].Role == "user") History.RemoveAt(History.Count - 1);
         }
 
+        private static bool IsEdit(string name)
+            => name == "update_furniture" || name == "remove_furniture" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
+
+        private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
+        {
+            { "cab_w", "통 폭" }, { "door_w", "도어 폭" }, { "door_h", "도어 높이" }, { "lower", "하부장" }, { "upper", "상부장" },
+            { "sec_lower", "하부 옷칸" }, { "sec_upper", "상부 옷칸" }, { "gap_lower", "하부 선반 간격" }, { "gap_upper", "상부 선반 간격" },
+        };
+
+        /// <summary>도구 결과의 계산값을 한 줄로: "↳ 가구2 · 통 폭 974/974/975 · 하부장 1,140 · 상부장 1,135"</summary>
+        public static string ResultSummary(string json)
+        {
+            try
+            {
+                if (!(MiniJson.Parse(json) is Dictionary<string, object> d)) return null;
+                string id = d.TryGetValue("id", out object iv) ? Convert.ToString(iv, CultureInfo.InvariantCulture) : "";
+                if (d.TryGetValue("action", out object act) && Convert.ToString(act) == "removed") return $"   ↳ {id} 삭제됨 · 남은 가구 {(d.TryGetValue("furniture_count", out object fc) ? ValueText(fc) : "?")}개";
+                if (!(d.TryGetValue("calculated", out object co) && co is Dictionary<string, object> calc)) return null;
+                var parts = new List<string>();
+                foreach (var kv in CalcLabels)
+                {
+                    if (!calc.TryGetValue(kv.Key, out object v) || v == null) continue;
+                    if (v is List<object> lst && lst.Count > 4) continue;   // 도어 폭처럼 길면 생략 (도면에 치수로 있음)
+                    string t = v is List<object> l ? string.Join("/", l.Select(ValueText)) : ValueText(v);
+                    parts.Add($"{kv.Value} {t}");
+                }
+                string warn = d.ContainsKey("cutlist_warning") ? " · 재단표에 빈 값 있음(깊이 등)" : "";
+                return parts.Count == 0 ? null : $"   ↳ {id} · " + string.Join(" · ", parts) + warn;
+            }
+            catch (FormatException) { return null; }
+        }
+
         private static string FirstError(string json)
         {
             try
@@ -175,7 +221,7 @@ namespace AiCad.Ai
         private static string ValueText(object v)
         {
             if (v == null) return "없앰";
-            if (v is double d) return d.ToString("#,##0.###", CultureInfo.InvariantCulture);
+            if (v is double d) return d.ToString("#,##0.#", CultureInfo.InvariantCulture);
             if (v is string s) return s;
             return MiniJson.Serialize(v);
         }
