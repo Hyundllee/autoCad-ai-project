@@ -1,0 +1,28 @@
+{
+  "_설명": "주방 하부장 예시 (사용자 요청 그대로). 벽 3035, 천장 2300, 날개벽 왼쪽 665 · 오른쪽 848",
+  "name": "주방 하부장 샘플",
+  "furniture": [
+    {
+      "id": "주방 하부장",
+      "type": "kitchen_lower",
+      "wall_w": 3035,
+      "wall_h": 2300,
+      "wing_left": 665,
+      "wing_right": 848,
+      "kick_h": 150,
+      "body_h": 740,
+      "top_t": 12,
+      "neck_channel": 25,
+      "drawer_channel": 25,
+      "filler_left": 20,
+      "filler_right": 20,
+      "modules": [
+        { "kind": "drawer", "w": 445, "count": 2 },
+        { "kind": "sink", "w": 1000 },
+        { "kind": "dishwasher", "w": 600 },
+        { "kind": "spice", "w": 200 },
+        { "kind": "drawer", "w": 750, "count": 2 }
+      ]
+    }
+  ]
+}

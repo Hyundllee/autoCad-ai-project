@@ -3,6 +3,8 @@
 가구 사양은 `engine/projects/*.json`의 `furniture` 목록에 넣는다. 모든 가구는 `id`(이름)와 `type`(종류)이 필요하다.
 이 문서는 `python build.py --schemas`로 자동 생성된다. AI 도구 정의는 `engine/schemas/*.json`.
 
+> 주방 하부장·상부장, 키큰장·냉장고장, 신발장, 일반 수납장, 범용 모듈형 가구(칸 목록 방식, 0.8.0)는 [modular-furniture.md](modular-furniture.md)에 정리했다.
+
 ## 붙박이장 — `builtin_wardrobe`
 
 벽과 벽 사이를 채우는 붙박이장. 통마다 하부장(옷봉) + 상부장(옷봉, 이동선반, 머릿장)으로 상하 분절된다. 양옆 마감재, 여닫이 도어. 정면도(도어)와 내부도(몸통)를 그린다.

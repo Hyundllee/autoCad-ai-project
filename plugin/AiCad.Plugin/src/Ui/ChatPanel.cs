@@ -52,7 +52,7 @@ namespace AiCad.Ui
             new KeyValuePair<string, string>("여닫이장 새로 그리기", "벽 사이 2928, 높이 2345, 깊이 375에 3통 여닫이장 그려줘"),
             new KeyValuePair<string, string>("붙박이장 새로 그리기", "벽 사이 1840, 높이 2340, 깊이 580에 2통 4도어 붙박이장 그려줘. 오른쪽 통 아래에 서랍 넣어줘"),
             new KeyValuePair<string, string>("선반 개수 바꾸기", "가구2 이동선반을 장마다 4개로 바꿔줘"),
-            new KeyValuePair<string, string>("지금 가구 설명", "지금 도면에 있는 가구들을 간단히 설명해줘"),
+            new KeyValuePair<string, string>("주방 하부장 그리기", "벽 사이 3035, 천장 2300에 주방 하부장 그려줘. 걸레받이 150, 몸통 740, 상판 12T, 양쪽 휠라 20, 왼쪽부터 w.445 2단 서랍장, w.1000 싱크볼장, w.600 식기세척기, w.200 양념장, w.750 2단 서랍장"),
         };
 
         private static readonly KeyValuePair<string, string>[] Quick =

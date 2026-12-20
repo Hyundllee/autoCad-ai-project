@@ -12,6 +12,12 @@ namespace AiCad.Engine
         {
             { "builtin_wardrobe", new BuiltinWardrobe() },   // 붙박이장
             { "hinged_wardrobe", new HingedWardrobe() },     // 여닫이장
+            { "kitchen_lower", new ModularCabinet(ModularCabinet.Presets[0]) },     // 주방 하부장
+            { "kitchen_upper", new ModularCabinet(ModularCabinet.Presets[1]) },     // 주방 상부장
+            { "tall_cabinet", new ModularCabinet(ModularCabinet.Presets[2]) },      // 키큰장·냉장고장
+            { "shoe_cabinet", new ModularCabinet(ModularCabinet.Presets[3]) },      // 신발장
+            { "storage_cabinet", new ModularCabinet(ModularCabinet.Presets[4]) },   // 일반 수납장
+            { "modular_cabinet", new ModularCabinet(ModularCabinet.Presets[5]) },   // 범용 모듈형 가구
         };
     }
 
@@ -80,6 +86,19 @@ namespace AiCad.Engine
             return specs;
         }
 
+        /// <summary>가구 하나가 그린 것 중 가장 아래 y</summary>
+        private static double MinY(DrawingData d, string owner, double def)
+        {
+            double m = def;
+            foreach (var r in d.Rects) if (r.Owner == owner) m = Math.Min(m, Math.Min(r.Y0, r.Y1));
+            foreach (var l in d.Lines) if (l.Owner == owner) m = Math.Min(m, Math.Min(l.P.Y, l.Q.Y));
+            foreach (var t in d.Texts) if (t.Owner == owner) m = Math.Min(m, t.At.Y - t.H);
+            foreach (var x in d.Dims) if (x.Owner == owner) m = Math.Min(m, Math.Min(x.Loc.Y, Math.Min(x.P.Y, x.Q.Y)));
+            foreach (var a in d.Arcs) if (a.Owner == owner) m = Math.Min(m, a.C.Y - a.R);
+            foreach (var p in d.Plines) if (p.Owner == owner) foreach (var q in p.Pts) m = Math.Min(m, q.Y);
+            return m;
+        }
+
         /// <summary>검사한 뒤 한 도면에 위에서 아래로 배치해서 그리고, 재단표도 만든다.</summary>
         public BuildResult Build(Rules rules)
         {
@@ -87,13 +106,21 @@ namespace AiCad.Engine
             var canvas = new Canvas(rules, Name);
             double gap = rules.N("layout.furniture_spacing_y");
             var res = new BuildResult { Drawing = canvas.D, Specs = specs };
+            double oy = 0, prevMin = 0;
             for (int i = 0; i < specs.Count; i++)
             {
                 var ft = FurnitureTypes.All[Convert.ToString(specs[i]["type"], CultureInfo.InvariantCulture)];
                 canvas.Owner = Convert.ToString(specs[i]["id"], CultureInfo.InvariantCulture);
                 canvas.Part = null;
-                res.Info.Add(ft.Build(canvas, specs[i], i == 0 ? 0 : -i * gap));
+                if (i > 0)
+                {
+                    // 기본은 layout.furniture_spacing_y 간격. 위 가구가 아래로 길면(TOP VIEW 등) 겹치지 않게 더 내린다
+                    double top = (specs[i].TryGetValue("wall_h", out object wh) ? Convert.ToDouble(wh, CultureInfo.InvariantCulture) : 2400) + 450;
+                    oy = Math.Min(oy - gap, prevMin - 600 - top);
+                }
+                res.Info.Add(ft.Build(canvas, specs[i], oy));
                 res.Parts.Add(ft.Parts(rules, specs[i]));
+                prevMin = MinY(canvas.D, canvas.Owner, oy);
             }
             return res;
         }

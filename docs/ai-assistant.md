@@ -30,6 +30,9 @@
 | `list_furniture` | 현재 가구 목록과 계산 결과(통 폭, 하부장·상부장 높이 등) |
 | `add_builtin_wardrobe` | 붙박이장 추가 (입력 형식: [input-format.md](input-format.md)) |
 | `add_hinged_wardrobe` | 여닫이장 추가 |
+| `add_kitchen_lower` / `add_kitchen_upper` | 주방 하부장 / 상부장 추가 — 칸 목록 ([modular-furniture.md](modular-furniture.md)) (0.8.0) |
+| `add_tall_cabinet` / `add_shoe_cabinet` / `add_storage_cabinet` | 키큰장·냉장고장 / 신발장 / 일반 수납장 추가 (0.8.0) |
+| `add_modular_cabinet` | 범용 모듈형 가구 — 다른 종류에 맞지 않는 장 (0.8.0) |
 | `update_furniture` | 기존 가구의 일부 값 수정 (`changes`에 바꿀 항목만) |
 | `remove_furniture` | 가구 삭제 (사용자가 분명히 원할 때만) |
 | `get_cutlist` | 재단표 |

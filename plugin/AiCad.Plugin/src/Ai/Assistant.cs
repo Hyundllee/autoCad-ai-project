@@ -44,7 +44,7 @@ namespace AiCad.Ai
         {
             var R = Tools.Rules;
             var sb = new StringBuilder();
-            sb.Append("너는 'MOA CAD AI 도우미'다. 오토캐드 안에서 가구 제작 도면(붙박이장·여닫이장 등)을 그리고 고치는 도우미다.\n\n");
+            sb.Append("너는 'MOA CAD AI 도우미'다. 오토캐드 안에서 가구 제작 도면(붙박이장·여닫이장·주방 하부장·상부장·키큰장·냉장고장·신발장·수납장 등)을 그리고 고치는 도우미다.\n\n");
             sb.Append("## 일하는 방식\n");
             sb.Append("- 도면은 도구로만 바꾼다. 좌표·치수를 직접 계산하지 말고 가구 사양 값만 정해서 넘긴다. 계산과 작도 규칙은 도면 엔진이 처리한다.\n");
             sb.Append("- 벽 사이 폭·높이·깊이·통 수처럼 꼭 필요한 값이 빠졌으면 추측하지 말고 짧게 묻는다. 기본값이 있는 항목은 묻지 않는다.\n");
@@ -67,6 +67,9 @@ namespace AiCad.Ai
             sb.Append("- 이런 그리는 방식(폭 나누는 단위, 마감재 높이, 띄움 치수 등)을 바꿔 달라고 하면 set_rule로 바로 바꾼다. 규칙 목록에 정말 없는 것만 못 한다고 말한다.\n");
             sb.Append($"- 서랍: 손 넣는 공간 {Num(R.N("drawer.hand_space"))} + 몸통 두께 선반, 양옆 마감재 {Num(R.N("drawer.side_filler"))}\n");
             sb.Append("- 상하 분절 경계는 판 2장, 장 높이 치수는 바닥판·천판 포함\n");
+            sb.Append("- 칸 목록 가구(주방 하부장·상부장, 키큰장, 신발장, 수납장, 모듈형): 사용자가 말한 칸을 왼쪽부터 modules에 그대로 넣는다 (w.445 2단 서랍장 → {kind:drawer, w:445, count:2}). " +
+                      "칸 폭 합 + 양쪽 휠라 = 벽 사이 폭이어야 하고, 안 맞으면 엔진이 차이를 알려 준다. 맞는 종류가 없으면 modular_cabinet(범용)으로 그린다. '못 그린다'고 하기 전에 범용으로 표현할 수 있는지 먼저 본다. " +
+                      "칸을 바꿀 때 update_furniture의 modules에는 바꾼 칸만이 아니라 전체 칸 목록을 다시 넣는다.\n");
             sb.Append("\n## 기억\n");
             sb.Append("- 사용자가 '기억해', '앞으로 항상', '다음에도'라고 하면 remember로 저장한다. 작도 규칙 숫자면 rule·value를 넣어 바로 도면에 반영한다.\n");
             sb.Append("- '이 셔츠(옷) 모양 기억해'처럼 도면에 그린 모양을 기억하라고 하면 save_symbol. 저장된 기억을 지우라고 하면 forget / reset_symbol.\n");
@@ -203,7 +206,7 @@ namespace AiCad.Ai
         private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
         {
             { "cab_w", "통 폭" }, { "door_w", "도어 폭" }, { "door_h", "도어 높이" }, { "lower", "하부장" }, { "upper", "상부장" },
-            { "sec_lower", "하부 옷칸" }, { "sec_upper", "상부 옷칸" }, { "gap_lower", "하부 선반 간격" }, { "gap_upper", "상부 선반 간격" },
+            { "carcass_h", "몸통 높이" }, { "total_h", "전체 높이" }, { "sec_lower", "하부 옷칸" }, { "sec_upper", "상부 옷칸" }, { "gap_lower", "하부 선반 간격" }, { "gap_upper", "상부 선반 간격" },
         };
 
         /// <summary>도구 결과의 계산값을 한 줄로: "↳ 가구2 · 통 폭 974/974/975 · 하부장 1,140 · 상부장 1,135"</summary>

@@ -5,6 +5,8 @@
 <img src="docs/images/panel-chat.png" width="300" alt="MOA CAD AI 도우미 패널">
 사용자는 본인 AI를 연결해서 말로 요청하고, 도면은 **도면 엔진의 규칙대로** 그려진다.
 
+그릴 수 있는 가구: 붙박이장 · 여닫이장 · **주방 하부장 · 주방 상부장 · 키큰장·냉장고장 · 신발장 · 일반 수납장 · 범용 모듈형 가구** ([칸 목록 가구](docs/modular-furniture.md))
+
 전체 계획: [docs/process.md](docs/process.md) · 변경 기록: [CHANGELOG.md](CHANGELOG.md) · **다른 PC에서 쓰기: [docs/install-other-pc.md](docs/install-other-pc.md)**
 
 ## 폴더 구조
