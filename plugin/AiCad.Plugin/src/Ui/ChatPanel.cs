@@ -271,6 +271,8 @@ namespace AiCad.Ui
             switch (kind)
             {
                 case "READY":
+                    // 음성 인식이 다시 되면 (언어 팩·온라인 음성 인식을 켠 뒤) 🎤도 다시 플러그인이 직접 듣게
+                    if (Settings.Get("voice_engine") == "typing") Settings.Set("voice_engine", "");
                     if (!voiceReadyShown)
                     {
                         voiceReadyShown = true;
