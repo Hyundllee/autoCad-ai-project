@@ -73,6 +73,9 @@ namespace AiCad.Ai
             sb.Append("- 배치·치수 위치는 가구마다 정한다: 가로 폭 치수를 바닥 쪽에 → dim_side:'bottom' (기본 'top' = 천장 위). " +
                       "두 가구를 한 정면도에 (예: 상부장 + 하부장) → 나중 가구에 place_with:'먼저 그린 가구 id' (벽·TOP VIEW 공유, 높이 치수는 한 줄로 합침). " +
                       "예: '상부장 치수는 위, 하부장 치수는 바닥' → 하부장 dim_side:'bottom', 상부장 place_with:'하부장 id'·dim_side:'top'. 이런 요청을 못 한다고 하지 않는다.\n");
+            sb.Append("- 모든 가구 공통: views(그릴 도면만: front/interior/top, 예: '평면도 빼줘' → ['front','interior']), notes(도면 메모: 자재·색상·시공 메모). " +
+                      "칸 목록 가구: handle('bar' = 바 손잡이, 'none' = 찬넬·푸시), 칸 cooktop:true(쿡탑·인덕션 자리). " +
+                      "현장명·고객·날짜 → set_drawing_info, '똑같은 장 하나 더'·'폭만 다르게' → copy_furniture.\n");
             sb.Append("\n## 기억\n");
             sb.Append("- 사용자가 '기억해', '앞으로 항상', '다음에도'라고 하면 remember로 저장한다. 작도 규칙 숫자면 rule·value를 넣어 바로 도면에 반영한다.\n");
             sb.Append("- '이 셔츠(옷) 모양 기억해'처럼 도면에 그린 모양을 기억하라고 하면 save_symbol. 저장된 기억을 지우라고 하면 forget / reset_symbol.\n");
@@ -204,7 +207,7 @@ namespace AiCad.Ai
         }
 
         private static bool IsEdit(string name)
-            => name == "update_furniture" || name == "remove_furniture" || name == "new_drawing" || name == "remember" || name == "set_rule" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
+            => name == "update_furniture" || name == "remove_furniture" || name == "copy_furniture" || name == "set_drawing_info" || name == "new_drawing" || name == "remember" || name == "set_rule" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
 
         private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
         {
@@ -223,6 +226,8 @@ namespace AiCad.Ai
                     return $"   ↳ 기억함 ({ValueText(d["number"])}번) · 다음 대화와 다른 도면에도 적용" + (d.TryGetValue("redrawn", out object rd) && rd is bool rb && rb ? " · 도면 다시 그림" : "");
                 if (d.TryGetValue("created", out object cr))
                     return $"   ↳ 새 도면 저장: {cr}" + (d["copied"] is List<object> cl && cl.Count > 0 ? $" · 가구 {cl.Count}개 복사" : "") + " · 곧 열려요";
+                if (d.TryGetValue("info", out object inf) && inf is Dictionary<string, object> infd)
+                    return "   ↳ 도면 정보: " + (infd.Count == 0 ? "지움" : string.Join(" · ", infd.Select(kv => $"{(Project.InfoLabels.TryGetValue(kv.Key, out string l3) ? l3 : kv.Key)} {kv.Value}")));
                 if (d.TryGetValue("forgot", out object fg)) return $"   ↳ 기억에서 지움: {fg}";
                 if (d.TryGetValue("saved", out object sv))
                     return $"   ↳ 내 기호 저장: {d["label"]} (선 {ValueText(d["lines"])}개, {d["size"]}) · 다음부터 이 모양으로 그림";
@@ -282,6 +287,8 @@ namespace AiCad.Ai
                         ? string.Join(", ", cd.Select(kv => $"{LabelOf(kv.Key)} → {ValueText(kv.Value)}")) : "";
                     return $"› {id} 수정: {ch}";
                 case "remove_furniture": return $"› {id} 삭제";
+                case "copy_furniture": return $"› {id} 복사 → " + (c.Args.TryGetValue("new_id", out object ni) ? Convert.ToString(ni, CultureInfo.InvariantCulture) : "");
+                case "set_drawing_info": return "› 도면 정보: " + string.Join(", ", c.Args.Select(kv => $"{(Project.InfoLabels.TryGetValue(kv.Key, out string lb2) ? lb2 : kv.Key)} {ValueText(kv.Value)}"));
                 case "get_cutlist": return "› 재단표 확인" + (id.Length > 0 ? $": {id}" : "");
                 case "get_selection": return "› 도면에서 선택한 가구 확인";
                 case "new_drawing": return "› 새 도면 만들기: " + (c.Args.TryGetValue("name", out object nm) ? Convert.ToString(nm, CultureInfo.InvariantCulture) : "");

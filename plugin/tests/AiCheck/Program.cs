@@ -299,6 +299,29 @@ class P {
       Check(!d3 && r9.Contains("먼저 그린 가구 id"), "place_with: 없는 가구면 안내");
       Check(MiniJson.Serialize(t9.Definitions().First(dd => dd.Name == "add_builtin_wardrobe").Schema).Contains("dim_side"), "모든 가구 도구에 dim_side·place_with");
     }
+    Console.WriteLine("[예측 기능: 도면 고르기·메모·손잡이·쿡탑·복사·도면 정보]");
+    {
+      var t10 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "kitchen_sample.json"))), Rules.Default());
+      BuildResult b10 = null; t10.OnChanged = (pp, b) => b10 = b;
+      var kid = "주방 하부장";
+      t10.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", kid }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "views", new System.Collections.Generic.List<object> { "front", "interior" } } } } } }, out bool e1);
+      Check(e1 && !b10.Drawing.Texts.Any(x => x.S.StartsWith("TOP VIEW")) && b10.Drawing.Texts.Any(x => x.S.Contains("내부도")), "views: TOP VIEW 빼고 그리기");
+      t10.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", kid }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "notes", new System.Collections.Generic.List<object> { "도어 PET 무광 화이트", "상판 인조대리석 12T" } } } } } }, out bool e2);
+      var nt = b10.Drawing.Texts.Where(x => x.S.StartsWith("※ ")).ToList();
+      Check(e2 && nt.Count == 2 && nt.All(x => x.At.Y > 2300 + 330), "notes: 정면도 위에 메모 2줄");
+      var mods = (System.Collections.Generic.List<object>)MiniJson.Clone(t10.Project.Find(kid)["modules"]);
+      ((System.Collections.Generic.Dictionary<string, object>)mods[4])["cooktop"] = true;
+      t10.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", kid }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "handle", "bar" }, { "modules", mods }, { "views", null } } } } }, out bool e3);
+      int hnd = b10.Drawing.Rects.Count(r => r.Layer == "HANDLE" && r.Part != null && r.Part.Contains("손잡이"));
+      Check(e3 && hnd == 7, $"handle bar: 도어 3 + 서랍 4 = 손잡이 {hnd}개");
+      Check(b10.Drawing.Arcs.Count(x => x.Layer == "APPLIANCE") == 4 && b10.Parts[0].Hardware.Any(h => h.Name == "쿡탑 타공"), "cooktop: TOP VIEW 화구 4개 + 재단표 타공");
+      t10.Execute(new ToolCall { Name = "copy_furniture", Args = { { "id", kid }, { "new_id", "작은방 하부장" }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "notes", null } } } } }, out bool e4);
+      Check(e4 && b10.Specs.Count == 2 && Convert.ToString(b10.Specs[1]["id"]) == "작은방 하부장" && !b10.Specs[1].ContainsKey("notes"), "copy_furniture: 같은 사양 + 바꾼 점만");
+      string inf = t10.Execute(new ToolCall { Name = "set_drawing_info", Args = { { "site", "OO아파트 101동" }, { "client", "김OO" }, { "date", "2026-12-20" } } }, out bool e5);
+      Check(e5 && b10.Drawing.Texts.Any(x => x.S.Contains("현장 OO아파트 101동") && x.S.Contains("날짜 2026-12-20")) && t10.Project.ToJson().Contains("\"info\""), "set_drawing_info: 첫 가구 위 표시 + 저장");
+      Check(Assistant.ResultSummary(inf).Contains("현장 OO아파트"), "도면 정보 결과 표시");
+      var r10 = Project.FromJson(t10.Project.ToJson()); Check(r10.Info.Count == 3, "도면 정보가 도면 파일에 저장·다시 읽힘");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));

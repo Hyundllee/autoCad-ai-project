@@ -118,6 +118,7 @@ namespace AiCad.Engine
             }
 
             // ---------- 정면도 (도어) ----------
+            d.BeginView("front");
             Walls(0, "도어 도면", c.FillerBotFront);
             var xs = c.DoorX;
             for (int i = 0; i < NDOOR; i++)
@@ -135,6 +136,7 @@ namespace AiCad.Engine
             d.Title(W / 2, Y(-R.N("style.title_offset")), R.S("labels.front_title"));
 
             // ---------- 내부도 (몸통) ----------
+            d.BeginView("interior");
             double ox2 = R.N("layout.interior_offset_x");
             Walls(ox2, "몸통 도면", c.FillerBotInterior);
             double yb = yc0 + T, ys_a = yc0 + LOWER - T, ys_b = yc0 + LOWER + T;

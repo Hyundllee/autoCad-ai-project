@@ -80,6 +80,7 @@ namespace AiCad.Engine
             }
 
             // ---------- 도어 도면 ----------
+            d.BeginView("front");
             double ox = 0; Walls(ox, "도어 도면");
             var xs = new List<double>();
             foreach (var x in c.door_x) xs.Add(ox + x);
@@ -107,6 +108,7 @@ namespace AiCad.Engine
             d.Title(ox + B_W / 2, Y(-R.N("style.title_offset")), $"도어 도면  W{I(B_W)} x H{I(B_H)} x D{I(B_D)}");
 
             // ---------- 몸통 도면 ----------
+            d.BeginView("interior");
             ox = R.N("layout.interior_offset_x"); Walls(ox, "몸통 도면");
             double labDy = R.N("style.label_above_shelf"), inner = R.N("dimension.inner_offset");
 
@@ -147,6 +149,7 @@ namespace AiCad.Engine
             if (!d.Overlay)   // 겹쳐 그린 가구는 TOP VIEW 생략
             {
             // ---------- TOP VIEW (도어 도면 아래, 뒷벽이 위) ----------
+            d.BeginView("top");
             ox = 0; double PY = oy - R.N("layout.topview_offset_y") - d.BelowExtra; Func<double, double> P = v => PY - v;
             double CD = c.CD;
             var walls3 = new[] { new[] { ox - WALL, P(0), ox + B_W + WALL, P(-WALL) },

@@ -94,6 +94,22 @@ namespace AiCad.Ai
             });
             defs.Add(new ToolDef
             {
+                Name = "copy_furniture",
+                Description = "가구 복사 (같은 사양으로 새 id). changes로 다른 점만 바꿀 수 있음 (예: 폭만 다른 같은 장). 새 가구는 맨 아래에 그려짐.",
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "id", Str("복사할 가구 id") }, { "new_id", Str("새 가구 이름") },
+                    { "changes", new Dictionary<string, object> { { "type", "object" }, { "description", "바꿀 항목 (update_furniture와 같음), 없으면 그대로" } } },
+                }, new List<object> { "id", "new_id" }),
+            });
+            defs.Add(new ToolDef
+            {
+                Name = "set_drawing_info",
+                Description = "도면 정보 (현장명·고객·작성자·날짜·축척·메모)를 정한다 → 첫 가구 위에 한 줄로 표시. 빈 문자열이면 지움.",
+                Schema = Obj(Project.InfoLabels.ToDictionary(kv => kv.Key, kv => (object)Str(kv.Value)), new List<object>()),
+            });
+            defs.Add(new ToolDef
+            {
                 Name = "remove_furniture",
                 Description = "가구 삭제. 사용자가 분명히 원할 때만.",
                 Schema = Obj(new Dictionary<string, object> { { "id", Str("지울 가구의 id") } }, new List<object> { "id" }),
@@ -199,6 +215,8 @@ namespace AiCad.Ai
                     case "list_furniture": return ListFurniture();
                     case "update_furniture": return Update(call.Args, out changed);
                     case "remove_furniture": return Remove(call.Args, out changed);
+                    case "copy_furniture": return Copy(call.Args, out changed);
+                    case "set_drawing_info": return SetInfo(call.Args, out changed);
                     case "get_cutlist": return Cutlist(call.Args);
                     case "get_selection": return Selection();
                     case "new_drawing": return NewDrawing(call.Args);
@@ -296,6 +314,49 @@ namespace AiCad.Ai
                 else spec[kv.Key] = kv.Value;
             }
             return Commit(next, IdOf(spec), "updated", out changed);
+        }
+
+        private string Copy(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            string id = IdOf(args);
+            string nid = args.TryGetValue("new_id", out object n) && n != null ? Convert.ToString(n, CultureInfo.InvariantCulture).Trim() : "";
+            var src = Project.Find(id);
+            if (src == null) return Fail($"'{id}' 가구가 없습니다. list_furniture로 이름을 확인하세요");
+            if (nid.Length == 0) return Fail("new_id(새 가구 이름)가 필요합니다");
+            if (Project.Find(nid) != null) return Fail($"'{nid}' 이름의 가구가 이미 있습니다");
+            var next = Project.Clone();
+            var spec = MiniJson.Clone(src) as Dictionary<string, object>;
+            spec["id"] = nid;
+            spec.Remove("place_with");   // 복사본은 따로 그림 (겹치려면 changes에 place_with)
+            if (args.TryGetValue("changes", out object co) && co is Dictionary<string, object> ch)
+                foreach (var kv in ch)
+                {
+                    if (kv.Key == "type" || kv.Key == "id") continue;
+                    if (kv.Value == null) spec.Remove(kv.Key); else spec[kv.Key] = kv.Value;
+                }
+            next.Furniture.Add(spec);
+            return Commit(next, nid, "added", out changed);
+        }
+
+        private string SetInfo(Dictionary<string, object> args, out bool changed)
+        {
+            changed = false;
+            var next = Project.Clone();
+            int n = 0;
+            foreach (var kv in args)
+            {
+                if (!Project.InfoLabels.ContainsKey(kv.Key)) return Fail($"'{kv.Key}'은(는) 도면 정보 항목이 아닙니다 (가능: {string.Join(", ", Project.InfoLabels.Keys)})");
+                string v = kv.Value == null ? "" : Convert.ToString(kv.Value, CultureInfo.InvariantCulture).Trim();
+                if (v.Length == 0) next.Info.Remove(kv.Key); else next.Info[kv.Key] = v;
+                n++;
+            }
+            if (n == 0) return Fail("바꿀 도면 정보를 넣어 주세요");
+            var br = next.Build(Rules);
+            OnChanged?.Invoke(next, br);
+            Project = next;
+            changed = true;
+            return Ok(new Dictionary<string, object> { { "info", next.Info } });
         }
 
         private string Remove(Dictionary<string, object> args, out bool changed)

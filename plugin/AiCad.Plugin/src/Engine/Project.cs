@@ -36,6 +36,12 @@ namespace AiCad.Engine
     public sealed class Project
     {
         public string Name = "";
+        /// <summary>도면 정보 (현장명, 고객, 작성자, 날짜, 메모 …) — 첫 가구 위에 표시</summary>
+        public Dictionary<string, object> Info = new Dictionary<string, object>();
+        public static readonly Dictionary<string, string> InfoLabels = new Dictionary<string, string>
+        {
+            { "site", "현장" }, { "client", "고객" }, { "designer", "작성" }, { "date", "날짜" }, { "scale", "축척" }, { "note", "메모" },
+        };
         public List<Dictionary<string, object>> Furniture = new List<Dictionary<string, object>>();
 
         public static Project FromJson(string json)
@@ -43,16 +49,20 @@ namespace AiCad.Engine
             var d = MiniJson.Parse(json) as Dictionary<string, object>;
             if (d == null) throw new FormatException("가구 목록 JSON 형식이 잘못되었습니다");
             var p = new Project { Name = d.TryGetValue("name", out object n) && n is string s ? s : "" };
+            if (d.TryGetValue("info", out object io) && io is Dictionary<string, object> info) p.Info = info;
             if (d.TryGetValue("furniture", out object f) && f is List<object> list)
                 foreach (var x in list)
                     if (x is Dictionary<string, object> spec) p.Furniture.Add(spec);
             return p;
         }
 
-        public Dictionary<string, object> ToDict() => new Dictionary<string, object>
+        public Dictionary<string, object> ToDict()
         {
-            { "name", Name }, { "furniture", Furniture.Cast<object>().ToList() },
-        };
+            var d = new Dictionary<string, object> { { "name", Name } };
+            if (Info.Count > 0) d["info"] = Info;
+            d["furniture"] = Furniture.Cast<object>().ToList();
+            return d;
+        }
 
         public string ToJson(bool indent = true) => MiniJson.Serialize(ToDict(), indent);
 
@@ -99,6 +109,38 @@ namespace AiCad.Engine
             return specs;
         }
 
+        private static double NoteGap(Rules r) => r.N("style.text_h") * 1.7;
+
+        private static double SpecD(Dictionary<string, object> s, string k, double def)
+            => s.TryGetValue(k, out object v) && v != null ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : def;
+
+        /// <summary>메모: 정면도 위 (가로 치수 위) 가운데에 한 줄씩</summary>
+        private static void DrawNotes(Canvas c, Dictionary<string, object> spec, List<string> notes, double oy)
+        {
+            if (notes.Count == 0) return;
+            c.BeginView("");
+            double w = SpecD(spec, "wall_w", 2000), h = SpecD(spec, "wall_h", 2400), g = NoteGap(c.R);
+            double y0 = oy + h + c.R.N("dimension.total_offset") + 150;
+            c.Part = "메모";
+            for (int k = 0; k < notes.Count; k++) c.Text(w / 2, y0 + (notes.Count - 1 - k) * g, "※ " + notes[k]);
+            c.Part = null;
+        }
+
+        /// <summary>도면 정보: 첫 가구 위에 "현장 ○○ · 고객 ○○ · 작성 ○○ · 날짜 ○○"</summary>
+        private void DrawInfo(Canvas c, Dictionary<string, object> spec, double oy)
+        {
+            var parts = new List<string>();
+            foreach (var kv in InfoLabels)
+                if (Info.TryGetValue(kv.Key, out object v) && v != null && Convert.ToString(v, CultureInfo.InvariantCulture).Trim().Length > 0)
+                    parts.Add($"{kv.Value} {Convert.ToString(v, CultureInfo.InvariantCulture).Trim()}");
+            if (parts.Count == 0) return;
+            c.BeginView("");
+            double w = SpecD(spec, "wall_w", 2000), h = SpecD(spec, "wall_h", 2400);
+            c.Part = "도면 정보";
+            c.Text(w / 2, oy + h + c.R.N("dimension.total_offset") + 350, string.Join("   ·   ", parts), c.R.N("style.title_h"));
+            c.Part = null;
+        }
+
         /// <summary>가구 하나가 그린 것 중 가장 아래 y</summary>
         private static double MinY(DrawingData d, string owner, double def)
         {
@@ -129,19 +171,29 @@ namespace AiCad.Engine
                 string with = specs[i].TryGetValue("place_with", out object pw) && pw != null ? Convert.ToString(pw, CultureInfo.InvariantCulture) : null;
                 bool overlay = !string.IsNullOrEmpty(with) && placed.ContainsKey(with);
                 canvas.Overlay = overlay;
+                canvas.HiddenViews.Clear();
+                if (specs[i].TryGetValue("views", out object vw) && vw is List<object> vl && vl.Count > 0)
+                    foreach (var v in new[] { "front", "interior", "top" })
+                        if (!vl.Any(o => Convert.ToString(o, CultureInfo.InvariantCulture) == v)) canvas.HiddenViews.Add(v);
+                var notes = specs[i].TryGetValue("notes", out object no) && no is List<object> nl ? nl.Select(o => Convert.ToString(o, CultureInfo.InvariantCulture)).ToList() : new List<string>();
                 canvas.DimBottom = specs[i].TryGetValue("dim_side", out object ds) && Convert.ToString(ds, CultureInfo.InvariantCulture) == "bottom";
                 double keepOy = oy;
                 if (overlay) oy = placed[with];   // 같은 정면도: 먼저 그린 가구와 같은 바닥
                 else if (i > 0)
                 {
                     // 기본은 layout.furniture_spacing_y 간격. 위 가구가 아래로 길면(TOP VIEW 등) 겹치지 않게 더 내린다
-                    double top = (specs[i].TryGetValue("wall_h", out object wh) ? Convert.ToDouble(wh, CultureInfo.InvariantCulture) : 2400) + 450;
+                    double top = (specs[i].TryGetValue("wall_h", out object wh) ? Convert.ToDouble(wh, CultureInfo.InvariantCulture) : 2400) + 450
+                                 + (notes.Count > 0 ? 150 + notes.Count * NoteGap(rules) : 0);
                     oy = Math.Min(oy - gap, prevMin - 600 - top);
                 }
                 canvas.FloorY = oy;
+                canvas.BeginView("");
                 placed[canvas.Owner] = oy;
                 res.Info.Add(ft.Build(canvas, specs[i], oy));
                 res.Parts.Add(ft.Parts(rules, specs[i]));
+                DrawNotes(canvas, specs[i], notes, oy);
+                if (i == 0) DrawInfo(canvas, specs[i], oy + (notes.Count > 0 ? 150 + notes.Count * NoteGap(rules) : 0));
+                canvas.HiddenViews.Clear();
                 prevMin = overlay ? Math.Min(prevMin, MinY(canvas.D, canvas.Owner, oy)) : MinY(canvas.D, canvas.Owner, oy);
                 if (overlay) oy = Math.Min(keepOy, oy);
                 canvas.Overlay = false; canvas.DimBottom = false;

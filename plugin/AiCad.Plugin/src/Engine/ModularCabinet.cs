@@ -107,6 +107,7 @@ namespace AiCad.Engine
                 { "upper_h", P("number", "위 머릿장 높이 (상하 분절)", "mm", min: 150, max: 1500, required: false, note: "넣으면 몸통·도어를 위아래로 나눔 (경계 판 2장)") },
                 { "panel", P("bool", "앞에 도어 패널 붙이기 (빌트인 식기세척기·가전)", required: false) },
                 { "label", P("string", "칸 이름 (예: 식기건조대, 김치냉장고)", required: false) },
+                { "cooktop", P("bool", "이 칸 위 상판에 쿡탑(인덕션·가스레인지) — TOP VIEW에 화구 표시, 재단표에 타공", required: false) },
             });
             var d = new Dictionary<string, Param>
             {
@@ -117,6 +118,7 @@ namespace AiCad.Engine
                 { "filler_right", P("number", "오른쪽 휠라 폭", "mm", def: p.Filler, min: 0, max: 300) },
                 { "wing_left", P("number", "왼쪽 날개벽 깊이 (TOP VIEW)", "mm", min: 0, max: 3000, required: false, note: "없으면 가구 깊이만큼") },
                 { "wing_right", P("number", "오른쪽 날개벽 깊이 (TOP VIEW)", "mm", min: 0, max: 3000, required: false, note: "없으면 가구 깊이만큼") },
+                { "handle", EnumP(P("string", "손잡이: none = 없음(찬넬·푸시), bar = 바 손잡이 (도어 여는 쪽 세로, 서랍 위 가운데 가로)", def: "none"), new[] { "none", "bar" }) },
                 { "drawer_channel", P("number", "서랍 사이 찬넬 높이 (마이다마다 위 찬넬)", "mm", def: p.Mode == "base" ? 25.0 : 0.0, min: 0, max: 100) },
                 { "modules", P("array", "칸 목록 (왼쪽부터, 휠라 안쪽)", items: module,
                                note: "예: [{\"kind\":\"drawer\",\"w\":445,\"count\":2},{\"kind\":\"sink\",\"w\":1000}]") },
@@ -154,7 +156,7 @@ namespace AiCad.Engine
             public string Kind, Label, Hinge;
             public double W, X0, X1;
             public int Count, Shelves;
-            public bool Panel, Box;          // Box: 몸통이 있는 칸
+            public bool Panel, Box, Cooktop;  // Box: 몸통이 있는 칸
             public double H, UpperH;
             public List<double> Heights;     // 서랍 마이다 (위에서부터)
             public List<double> FrontX;      // 도어 경계
@@ -162,6 +164,7 @@ namespace AiCad.Engine
 
         private sealed class Lay
         {
+            public string Handle = "none";
             public double W, H, D, DT, T, FL, FR, CB, CT, DB, DTop, Kick, TopT, TopD, Neck, Chan, WingL, WingR;
             public List<Mod> Mods = new List<Mod>();
             public string Mode;
@@ -179,6 +182,7 @@ namespace AiCad.Engine
                 Mode = P0.Mode, W = Sp.D(s, "wall_w"), H = Sp.D(s, "wall_h"), D = Sp.D(s, "depth"),
                 DT = R.N("door.thickness"), T = R.N("material.panel_t"),
                 FL = Sp.D(s, "filler_left"), FR = Sp.D(s, "filler_right"), Chan = Sp.D(s, "drawer_channel"),
+                Handle = OptS(s, "handle") ?? "none",
             };
             if (P0.Mode == "base")
             {
@@ -232,6 +236,7 @@ namespace AiCad.Engine
                     Kind = kind, W = m.ContainsKey("w") && m["w"] != null ? Sp.D(m, "w") : Math.Max(rest, 20),
                     Label = OptS(m, "label") ?? KindLabels[kind], Hinge = OptS(m, "hinge") ?? "left",
                     Panel = m.TryGetValue("panel", out object pv) && pv is bool pb && pb,
+                    Cooktop = m.TryGetValue("cooktop", out object ck) && ck is bool cb2 && cb2,
                     H = Opt(m, "h", 0), UpperH = Opt(m, "upper_h", 0),
                 };
                 md.X0 = x; md.X1 = x + md.W; x = md.X1;
@@ -347,7 +352,22 @@ namespace AiCad.Engine
                     d.Rect("DOOR", a, Y(y0), b, Y(y1));
                     string side = m.Kind == "flap" ? "top" : n == 1 ? m.Hinge : (i % 2 == 0 ? "left" : "right");
                     DoorLines(a, b, y0, y1, side);
+                    if (c.Handle == "bar") DoorHandle(a, b, y0, y1, side, cn);
                 }
+            }
+
+            // 바 손잡이: 도어는 여는 쪽 끝에 세로 (바닥장은 위, 벽장은 아래, 키큰장은 규칙 높이), 플랩은 아래 가운데 가로
+            void DoorHandle(double a, double b, double y0, double y1, string side, int cn)
+            {
+                var hd = R.O("door.handle");
+                double hw = Convert.ToDouble(hd["w"], CultureInfo.InvariantCulture), hh = Convert.ToDouble(hd["h"], CultureInfo.InvariantCulture);
+                double edge = Convert.ToDouble(hd["edge"], CultureInfo.InvariantCulture), cy = Convert.ToDouble(hd["center_y"], CultureInfo.InvariantCulture);
+                string keep = d.Part; d.Part += " · 손잡이";
+                if (side == "top") { double mx = (a + b) / 2; d.Rect("HANDLE", mx - hh / 2, Y(y0 + edge), mx + hh / 2, Y(y0 + edge + hw)); d.Part = keep; return; }
+                double x0 = side == "left" ? b - edge - hw : a + edge;
+                double yc = c.Mode == "base" ? y1 - edge - hh / 2 : c.Mode == "wall" ? y0 + edge + hh / 2 : Math.Max(y0 + hh, Math.Min(y1 - hh, cy));
+                d.Rect("HANDLE", x0, Y(yc - hh / 2), x0 + hw, Y(yc + hh / 2));
+                d.Part = keep;
             }
 
             void SpaceMark(string view, int cn, double x0, double x1, double y0, double y1, string label)
@@ -359,6 +379,7 @@ namespace AiCad.Engine
             }
 
             // ---------- 정면도 (도어) ----------
+            d.BeginView("front");
             Walls(0, FV, fillFloorFront);
             var frontXs = new List<double> { 0 };
             if (c.FL > 0) frontXs.Add(c.FL);
@@ -407,6 +428,14 @@ namespace AiCad.Engine
                                 double vt = R.N("drawer.v_top_inset"), vb = R.N("drawer.v_bottom_inset"), cx = (m.X0 + m.X1) / 2;
                                 d.Line("DRAWER-V", m.X0, Y(t1 - vt), cx, Y(b1 + vb)); d.Line("DRAWER-V", m.X1, Y(t1 - vt), cx, Y(b1 + vb));
                                 segs.Add(new[] { b1, t1 });
+                                if (c.Handle == "bar")
+                                {
+                                    var hd = R.O("door.handle");
+                                    double hw = Convert.ToDouble(hd["w"], CultureInfo.InvariantCulture), hh = Convert.ToDouble(hd["h"], CultureInfo.InvariantCulture);
+                                    double mx = (m.X0 + m.X1) / 2, len = Math.Min(Math.Max(hh, m.W / 3), m.W - 60);
+                                    d.SetPart(FV, cn, $"서랍 {k + 1} 손잡이");
+                                    d.Rect("HANDLE", mx - len / 2, Y(t1 - 40 - hw), mx + len / 2, Y(t1 - 40));
+                                }
                                 if (k + 1 < m.Heights.Count && c.Chan > 0)
                                 {
                                     d.SetPart(FV, cn, $"서랍 {k + 1}·{k + 2} 사이 찬넬");
@@ -443,6 +472,11 @@ namespace AiCad.Engine
                         }
                         break;
                 }
+                if (m.Cooktop)
+                {
+                    d.SetPart(FV, cn, "쿡탑");
+                    d.Text((m.X0 + m.X1) / 2, Y(c.CT + c.TopT + 40), "쿡탑");
+                }
                 // 목찬넬 (도어 위 ~ 몸통 위)
                 if (c.Mode == "base" && c.Neck > 0 && m.Kind != "filler" && m.Kind != "dishwasher" && !(m.Kind == "appliance" && !m.Panel))
                 {
@@ -462,6 +496,7 @@ namespace AiCad.Engine
             d.Title(W / 2, titleY, $"{Label} {R.S("labels.front_title")}  W{Canvas.Fmt(W)} x H{Canvas.Fmt(H)}");
 
             // ---------- 내부도 (몸통) ----------
+            d.BeginView("interior");
             double ox = R.N("layout.interior_offset_x");
             Walls(ox, IV, fillFloorInner);
             var innerXs = new List<double> { ox };
@@ -539,6 +574,7 @@ namespace AiCad.Engine
             d.Title(ox + W / 2, titleY, $"{Label} {R.S("labels.interior_title")}  몸통 {Canvas.Fmt(T)}T · 깊이 {Canvas.Fmt(c.D)}");
 
             // ---------- TOP VIEW (도어 도면 아래, 뒷벽이 위) — 겹쳐 그린 가구는 먼저 그린 가구의 TOP VIEW를 쓴다 ----------
+            d.BeginView("top");
             if (!d.Overlay) {
             double py = oy - R.N("layout.topview_offset_y") - d.BelowExtra;
             Func<double, double> Pz = v => py - v;
@@ -562,6 +598,15 @@ namespace AiCad.Engine
                 {
                     d.SetPart(TV, cn, "도어");
                     for (int k = 0; k + 1 < m.FrontX.Count; k++) d.Rect("DOOR", m.FrontX[k], Pz(dd), m.FrontX[k + 1], Pz(c.D));
+                }
+                if (m.Cooktop)
+                {
+                    // 화구 4개 (폭이 좁으면 2개), 상판 깊이 가운데쯤
+                    double cx0 = (m.X0 + m.X1) / 2, cyd = Math.Min(c.D, c.TopD > 0 ? c.TopD : c.D) / 2, r = Math.Min(90, m.W / 6);
+                    var xs2 = m.W >= 500 ? new[] { cx0 - m.W / 4.5, cx0 + m.W / 4.5 } : new[] { cx0 };
+                    d.SetPart(TV, cn, "쿡탑");
+                    foreach (var bx2 in xs2) foreach (var dy in new[] { -cyd / 2.5, cyd / 2.5 }) d.Arc("APPLIANCE", bx2, Pz(cyd + dy), r, 0, 360);
+                    d.Text(cx0, Pz(cyd) - 20, "쿡탑");
                 }
                 if (m.Kind == "sink")
                 {
@@ -672,6 +717,12 @@ namespace AiCad.Engine
                 else hinges += nd;
             }
             if (hinges > 0) p.AddHw("경첩", null, hinges, "도어 수 기준 — 도어당 경첩 수(높이에 따라 2~4개)를 곱해서 발주");
+            if (c.Handle == "bar")
+            {
+                int nh = c.Mods.Where(m => m.Box && m.Kind != "open").Sum(m => m.Kind == "drawer" ? m.Count + (m.UpperH > 0 ? 1 : 0) : (m.FrontX.Count - 1) * (m.UpperH > 0 ? 2 : 1));
+                if (nh > 0) p.AddHw("바 손잡이", null, nh, "도어·서랍 수");
+            }
+            foreach (var m in c.Mods.Where(x => x.Cooktop)) p.AddHw("쿡탑 타공", m.W, 1, m.Label + " 위 상판 — 쿡탑 규격 확인");
             if (c.FL > 0) p.AddPanel("휠라", null, c.FL, (c.Mode == "base" ? c.CT : c.DTop - c.DB), 1, "양옆, 두께·깊이 현장 확인");
             if (c.FR > 0) p.AddPanel("휠라", null, c.FR, (c.Mode == "base" ? c.CT : c.DTop - c.DB), 1, "양옆, 두께·깊이 현장 확인");
             if (c.Mode == "base")

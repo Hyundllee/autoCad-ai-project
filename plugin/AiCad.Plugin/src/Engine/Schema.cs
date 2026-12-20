@@ -136,7 +136,17 @@ namespace AiCad.Engine
             { "dim_side", WithEnum(Param.P("string", "가로 폭 치수 위치: top = 천장 위(기본), bottom = 바닥 아래", required: false), "top", "bottom") },
             { "place_with", Param.P("string", "이 가구를 겹쳐 그릴 가구 id (같은 정면도·내부도에 함께, 예: 상부장을 하부장 도면에)", required: false,
                                     note: "먼저 그린 가구 id. 벽·바닥·TOP VIEW는 그 가구 것을 쓰고, 높이 치수는 먼저 그린 가구 것과 합쳐 한 줄로") },
+            { "views", Views() },
+            { "notes", Param.P("array", "도면 메모 (정면도 위에 한 줄씩, 예: 도어 PET 무광 화이트, 상판 인조대리석 12T)", required: false,
+                               items: Param.P("string", "메모 한 줄")) },
         };
+
+        private static Param Views()
+        {
+            var p = Param.P("array", "그릴 도면 (없으면 전부): front = 정면도(도어), interior = 내부도(몸통), top = TOP VIEW", required: false,
+                            items: WithEnum(Param.P("string", "도면"), "front", "interior", "top"));
+            return p;
+        }
 
         private static Param WithEnum(Param p, params string[] v) { p.Enum = v.Cast<object>().ToList(); return p; }
 

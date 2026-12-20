@@ -28,6 +28,13 @@ namespace AiCad.Engine
         public bool DimBottom;
         /// <summary>다른 가구와 같은 정면도에 겹쳐 그림 (place_with): 벽·바닥과 TOP VIEW는 먼저 그린 가구 것을 쓰고, 높이 치수는 더 왼쪽에</summary>
         public bool Overlay;
+        /// <summary>그리지 않을 도면 (views에 없는 것): front | interior | top</summary>
+        public readonly HashSet<string> HiddenViews = new HashSet<string>();
+        private string view = "";
+        /// <summary>도면 하나를 그리기 시작 (front = 정면도·도어 도면, interior = 내부도·몸통 도면, top = TOP VIEW)</summary>
+        public void BeginView(string v) { view = v; }
+        private bool Hidden => HiddenViews.Contains(view);
+
         /// <summary>가로 치수를 바닥 아래에 둘 때 TOP VIEW를 이만큼 더 내린다</summary>
         public double BelowExtra => DimBottom ? 450 : 0;
 
@@ -61,6 +68,7 @@ namespace AiCad.Engine
 
         public void Dim(double px, double py, double qx, double qy, double lx, double ly)
         {
+            if (Hidden) return;
             double v = px == qx ? Math.Abs(qy - py) : Math.Abs(qx - px);
             bool need = v >= R.N("dimension.comma_from") || !IsInt(v);
             D.Dims.Add(new DimE { Owner = Owner, Part = Part == null ? "치수" : Part + " 치수", Layer = "DIM", P = new Pt(px, py), Q = new Pt(qx, qy), Loc = new Pt(lx, ly), Text = need ? Fmt(v) : null });
@@ -68,6 +76,7 @@ namespace AiCad.Engine
 
         public void Text(double x, double y, string s, double? h = null)
         {
+            if (Hidden) return;
             D.Texts.Add(new TextE { Owner = Owner, Part = Part, Layer = "TEXT", At = new Pt(x, y), H = h ?? R.N("style.text_h"), S = s });
         }
 
@@ -89,27 +98,33 @@ namespace AiCad.Engine
 
         public void Rect(string layer, double x0, double y0, double x1, double y1)
         {
-            if (SkipWall(layer)) return;
+            if (SkipWall(layer) || Hidden) return;
             D.Rects.Add(new RectE { Owner = Owner, Part = Part, Layer = layer, X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 });
         }
 
         public void Line(string layer, double px, double py, double qx, double qy)
         {
-            if (SkipWall(layer)) return;
+            if (SkipWall(layer) || Hidden) return;
             D.Lines.Add(new LineE { Owner = Owner, Part = Part, Layer = layer, P = new Pt(px, py), Q = new Pt(qx, qy) });
         }
 
         public void Pline(string layer, List<Pt> pts, bool closed)
-            => D.Plines.Add(new PlineE { Owner = Owner, Part = Part, Layer = layer, Pts = pts, Closed = closed });
+        {
+            if (Hidden) return;
+            D.Plines.Add(new PlineE { Owner = Owner, Part = Part, Layer = layer, Pts = pts, Closed = closed });
+        }
 
         public void Hatch(double x0, double y0, double x1, double y1)
         {
-            if (Overlay) return;
+            if (Overlay || Hidden) return;
             D.Hatches.Add(new HatchE { Owner = Owner, Part = Part, Layer = "A-WALL", X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 });
         }
 
         public void Arc(string layer, double cx, double cy, double r, double a1, double a2)
-            => D.Arcs.Add(new ArcE { Owner = Owner, Part = Part, Layer = layer, C = new Pt(cx, cy), R = r, A1 = a1, A2 = a2 });
+        {
+            if (Hidden) return;
+            D.Arcs.Add(new ArcE { Owner = Owner, Part = Part, Layer = layer, C = new Pt(cx, cy), R = r, A1 = a1, A2 = a2 });
+        }
 
         /// <summary>위쪽: 칸별 폭 치수 체인 + 전체폭</summary>
         public void ChainTop(IList<double> xs, double y, double x0, double x1)
