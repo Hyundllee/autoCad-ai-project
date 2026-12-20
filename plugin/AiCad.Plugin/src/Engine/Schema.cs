@@ -137,6 +137,19 @@ namespace AiCad.Engine
             { "place_with", Param.P("string", "이 가구를 겹쳐 그릴 가구 id (같은 정면도·내부도에 함께, 예: 상부장을 하부장 도면에)", required: false,
                                     note: "먼저 그린 가구 id. 벽·바닥·TOP VIEW는 그 가구 것을 쓰고, 높이 치수는 먼저 그린 가구 것과 합쳐 한 줄로") },
             { "views", Views() },
+            { "extras", Param.P("array", "직접 넣는 도형·글자 (점선, 선, 사각형, 글자) — 다시 그려도 남음", required: false,
+                                items: Param.P("object", "도형 하나", fields: new Dictionary<string, Param>
+                                {
+                                    { "view", WithEnum(Param.P("string", "도면: front = 정면도, interior = 내부도, top = TOP VIEW"), "front", "interior", "top") },
+                                    { "shape", WithEnum(Param.P("string", "line = 선, rect = 사각형, text = 글자"), "line", "rect", "text") },
+                                    { "x0", Param.P("number", "시작 x (왼쪽 벽 안쪽에서)", "mm") },
+                                    { "y0", Param.P("number", "시작 y (정면도·내부도는 바닥에서, TOP VIEW는 뒷벽에서 앞으로)", "mm") },
+                                    { "x1", Param.P("number", "끝 x (선·사각형)", "mm", required: false) },
+                                    { "y1", Param.P("number", "끝 y (선·사각형)", "mm", required: false) },
+                                    { "dashed", Param.P("bool", "점선", required: false) },
+                                    { "text", Param.P("string", "글자 (text, 또는 사각형 안 글자)", required: false) },
+                                }),
+                                note: "가구 사양으로 표현할 수 없는 표시만. 좌표는 그 가구 기준 mm") },
             { "notes", Param.P("array", "도면 메모 (정면도 위에 한 줄씩, 예: 도어 PET 무광 화이트, 상판 인조대리석 12T)", required: false,
                                items: Param.P("string", "메모 한 줄")) },
         };

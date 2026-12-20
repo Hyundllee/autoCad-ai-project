@@ -127,6 +127,46 @@ namespace AiCad.Engine
         }
 
         /// <summary>위쪽: 칸별 폭 치수 체인 + 전체폭</summary>
+        /// <summary>치수 글자 폭 추정 (글자 수 × 글자 높이 × 0.75 + 여유)</summary>
+        private double TextW(double v)
+        {
+            var dv = R.O("style.dimvars");
+            double th = Convert.ToDouble(dv["DIMTXT"], CultureInfo.InvariantCulture) * Convert.ToDouble(dv["DIMSCALE"], CultureInfo.InvariantCulture);
+            string s = v >= R.N("dimension.comma_from") || !IsInt(v) ? Fmt(v) : ((long)Math.Round(v)).ToString(CultureInfo.InvariantCulture);
+            return s.Length * th * 0.75 + th * 0.8;
+        }
+
+        /// <summary>
+        /// 연속 치수에서 글자가 치수 칸보다 넓으면 (예: 휠라 20 옆 419 → '20419'처럼 붙어 보임)
+        /// 맨 앞 칸은 바깥쪽(왼쪽·아래)으로, 맨 끝 칸은 바깥쪽(오른쪽·위)으로, 가운데 칸은 치수선에서 한 줄 띄워 엇갈리게 놓는다.
+        /// </summary>
+        public void SpreadNarrow(int firstIndex, bool vertical)
+        {
+            var dv = R.O("style.dimvars");
+            double th = Convert.ToDouble(dv["DIMTXT"], CultureInfo.InvariantCulture) * Convert.ToDouble(dv["DIMSCALE"], CultureInfo.InvariantCulture);
+            var list = D.Dims.Skip(firstIndex).ToList();
+            int n = list.Count; bool lift = false;
+            if (n == 0) return;
+            double lo = list.Min(dm => vertical ? Math.Min(dm.P.Y, dm.Q.Y) : Math.Min(dm.P.X, dm.Q.X));
+            double hi = list.Max(dm => vertical ? Math.Max(dm.P.Y, dm.Q.Y) : Math.Max(dm.P.X, dm.Q.X));
+            for (int i = 0; i < n; i++)
+            {
+                var dm = list[i];
+                double a = vertical ? Math.Min(dm.P.Y, dm.Q.Y) : Math.Min(dm.P.X, dm.Q.X);
+                double b = vertical ? Math.Max(dm.P.Y, dm.Q.Y) : Math.Max(dm.P.X, dm.Q.X);
+                double w = TextW(b - a);
+                if (b - a >= w) { lift = false; continue; }
+                double side = vertical ? dm.Loc.X : dm.Loc.Y;              // 치수선 자리
+                double up = th * 0.9;                                    // 치수선 위 글자 가운데 (DIMTAD=1)
+                double along;
+                double across = side;
+                if (Math.Abs(a - lo) < 1e-6) along = a - w / 2 - th * 0.3;        // 맨 앞(왼쪽·아래) 칸: 바깥
+                else if (Math.Abs(b - hi) < 1e-6) along = b + w / 2 + th * 0.3;   // 맨 끝(오른쪽·위) 칸: 바깥
+                else { along = (a + b) / 2; lift = !lift; if (lift) across += (vertical ? -1 : 1) * th * 1.3; }
+                dm.TextAt = vertical ? new Pt(across - up, along) : new Pt(along, across + up);
+            }
+        }
+
         public void ChainTop(IList<double> xs, double y, double x0, double x1)
         {
             string keep = Part; Part = null;
@@ -135,8 +175,10 @@ namespace AiCad.Engine
             {
                 y = FloorY; co = -co; to = -to;
             }
+            int start = D.Dims.Count;
             for (int i = 0; i + 1 < xs.Count; i++)
                 Dim(xs[i], y, xs[i + 1], y, (xs[i] + xs[i + 1]) / 2, y + co);
+            SpreadNarrow(start, false);
             Dim(x0, y, x1, y, (x0 + x1) / 2, y + to);
             Part = keep;
         }
@@ -149,8 +191,10 @@ namespace AiCad.Engine
             double xl = x - R.N("dimension.left_offset"), xt = xl - R.N("dimension.left_total_extra");
             if (!Overlay)
             {
+                int st0 = D.Dims.Count;
                 for (int i = 0; i + 1 < ys.Count; i++)
                     Dim(x, Y(ys[i]), x, Y(ys[i + 1]), xl, Y((ys[i] + ys[i + 1]) / 2));
+                SpreadNarrow(st0, true);
                 Dim(x, Y(y0), x, Y(y1), xt, Y((y0 + y1) / 2));
                 Part = keep;
                 return;
@@ -165,8 +209,10 @@ namespace AiCad.Engine
                 foreach (var dm in old) { pts.Add(dm.P.Y); pts.Add(dm.Q.Y); lo = Math.Min(lo, Math.Min(dm.P.Y, dm.Q.Y)); hi = Math.Max(hi, Math.Max(dm.P.Y, dm.Q.Y)); D.Dims.Remove(dm); }
             }
             var sorted = pts.Select(v => Math.Round(v, 6)).Distinct().OrderBy(v => v).ToList();
+            int st1 = D.Dims.Count;
             for (int i = 0; i + 1 < sorted.Count; i++)
                 Dim(x, sorted[i], x, sorted[i + 1], xl, (sorted[i] + sorted[i + 1]) / 2);
+            SpreadNarrow(st1, true);
             Dim(x, lo, x, hi, xt, (lo + hi) / 2);
             Part = keep;
         }

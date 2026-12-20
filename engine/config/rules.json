@@ -78,9 +78,10 @@
       "A-WALL": 8, "A-FLOOR": 7, "FILLER": 7, "DOOR": 7, "DOOR-OPEN": 8,
       "CARCASS": 7, "SHELF": 7, "ROD": 3, "ROD-BRKT": 5, "DRAWER": 7,
       "DRAWER-V": 8, "HANDLE": 7, "DOOR-SWING": 8, "SHIRT": 7, "DIM": 8, "TEXT": 7,
-      "COUNTER": 7, "KICK": 8, "APPLIANCE": 8
+      "COUNTER": 7, "KICK": 8, "APPLIANCE": 8,
+      "DRAWER-IN": 8, "EXTRA": 7, "EXTRA-HIDDEN": 8
     },
-    "hidden_layers": ["DRAWER-V", "DOOR-SWING", "APPLIANCE"],
+    "hidden_layers": ["DRAWER-V", "DOOR-SWING", "APPLIANCE", "DRAWER-IN", "EXTRA-HIDDEN"],
     "hidden_ltscale": 3,
     "hatch": { "pattern": "ANSI31", "scale": 10, "color": 8 },
     "dimvars": {

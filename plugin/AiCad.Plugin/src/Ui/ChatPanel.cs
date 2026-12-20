@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -96,7 +97,7 @@ namespace AiCad.Ui
             var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
 
             // ---------- 아래: 빠른 요청 · 입력창 ----------
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 150, BackColor = Theme.Bg, Padding = new Padding(10, 6, 10, 6) };
+            footer = new Panel { Dock = DockStyle.Bottom, Height = FooterBase, BackColor = Theme.Bg, Padding = new Padding(10, 6, 10, 6) };
             quick.Dock = DockStyle.Top; quick.Height = 34; quick.BackColor = Theme.Bg; quick.WrapContents = false; quick.AutoScroll = false;
             foreach (var q in Quick)
             {
@@ -107,8 +108,9 @@ namespace AiCad.Ui
             }
             input.Dock = DockStyle.Fill;
             input.Box.KeyDown += OnInputKey;
+            input.Box.TextChanged += (s, e) => FitFooter();
             var sendRow = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = Theme.Bg };
-            hint.Text = "Enter 보내기"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
+            hint.Text = "Enter 보내기 · Shift+Enter 줄바꿈"; hint.Font = Theme.Small; hint.ForeColor = Theme.Muted;
             hint.AutoSize = true;
             mic.Location = new Point(0, 4);
             ear.Location = new Point(mic.Width + 6, 4);
@@ -120,7 +122,7 @@ namespace AiCad.Ui
             pin.Cursor = Cursors.Hand;
             pin.Click += (s, e) => ClearPin();
             tips.SetToolTip(pin, "누르면 지워요");
-            pin.VisibleChanged += (s, e) => { if (pin.Parent != null) pin.Parent.Height = 150 + (pin.Visible ? pin.Height : 0); };
+            pin.VisibleChanged += (s, e) => FitFooter();
             autoSend.Tick += (s, e) => { autoSend.Stop(); if (!busy && autoText != null && input.Box.Text.Trim() == autoText) Run(autoText); autoText = null; };
             voice.OnLine = (k, t) => { if (IsHandleCreated) BeginInvoke((Action)(() => OnVoice(k, t))); };
             voice.OnExit = code => { if (IsHandleCreated) BeginInvoke((Action)(() => OnListenExit(code))); };
@@ -140,10 +142,33 @@ namespace AiCad.Ui
             };
             var gap = new Panel { Dock = DockStyle.Top, Height = 4, BackColor = Theme.Bg };
             footer.Controls.Add(input); footer.Controls.Add(gap); footer.Controls.Add(pin); footer.Controls.Add(quick); footer.Controls.Add(sendRow);
-            var line2 = new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = Theme.Border };
+            // 대화 목록과 입력칸 사이 손잡이: 마우스로 위아래로 끌어 입력칸 높이를 바꾼다 (다음에도 그 높이)
+            var line2 = new Panel { Dock = DockStyle.Bottom, Height = 7, BackColor = Theme.Bg, Cursor = Cursors.SizeNS };
+            tips.SetToolTip(line2, "위아래로 끌어서 입력칸 높이 조절 (두 번 누르면 원래대로)");
+            line2.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.Border)) e.Graphics.DrawLine(pen, 0, 3, line2.Width, 3);
+                using (var b = new SolidBrush(Theme.Muted))
+                    for (int k = -2; k <= 2; k++) e.Graphics.FillEllipse(b, line2.Width / 2 + k * 7 - 2, 1, 4, 4);
+            };
+            int dragY = 0, dragH = 0; bool dragging = false;
+            line2.MouseDown += (s, e) => { if (e.Button != MouseButtons.Left) return; dragging = true; dragY = Cursor.Position.Y; dragH = footer.Height; line2.Capture = true; };
+            line2.MouseMove += (s, e) =>
+            {
+                if (!dragging) return;
+                int maxH = Math.Max(FooterBase, (int)(Height * 0.75));
+                userFooter = Math.Max(FooterBase, Math.Min(maxH, dragH - (Cursor.Position.Y - dragY) - (pin.Visible ? pin.Height : 0)));
+                FitFooter();
+            };
+            line2.MouseUp += (s, e) => { if (!dragging) return; dragging = false; line2.Capture = false; Settings.Set("footer_h", userFooter.ToString(CultureInfo.InvariantCulture)); };
+            line2.DoubleClick += (s, e) => { userFooter = FooterBase; Settings.Set("footer_h", ""); FitFooter(); };
+            if (int.TryParse(Settings.Get("footer_h"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int savedH) && savedH >= FooterBase) userFooter = savedH;
 
             chat.Dock = DockStyle.Fill;
             Controls.Add(chat); Controls.Add(line); Controls.Add(header); Controls.Add(line2); Controls.Add(footer);
+            FitFooter();   // 저장해 둔 입력칸 높이
+            releaseFocus.Tick += (s, e) => { releaseFocus.Stop(); Commands.KeepPanelFocus(false); };
+            input.Box.TextChanged += (s, e) => { if (releaseFocus.Enabled) { releaseFocus.Stop(); releaseFocus.Start(); } };
 
             typingTimer.Tick += (s, e) =>
             {
@@ -253,7 +278,13 @@ namespace AiCad.Ui
                     }
                     return;
                 case "ERR":
-                    if (!voiceErrorShown) { voiceErrorShown = true; Note("error", VoiceListener.Explain(text)); }
+                    if (!voiceErrorShown)
+                    {
+                        voiceErrorShown = true;
+                        bool missing = VoiceListener.IsMissingEngine(text);
+                        Note(missing ? "info" : "error", VoiceListener.Explain(text) + (missing ? "\n그동안은 [🎤 말하기]를 누르면 Windows 음성 입력으로 받아 적어요." : ""));
+                        if (missing) Settings.Set("voice_engine", "typing");
+                    }
                     SetListening(false);
                     return;
                 case "STATUS":
@@ -359,7 +390,8 @@ namespace AiCad.Ui
                     return;
                 case "ERR":
                     SetMic(false);
-                    Note("error", VoiceListener.Explain(text) + "\n대신 Windows 음성 입력(Win+H)을 켜 볼게요.");
+                    // 오류 대신 Windows 음성 입력으로 조용히 넘어간다 (언어 팩이 없는 PC는 다음부터 바로 그쪽으로)
+                    if (VoiceListener.IsMissingEngine(text)) Settings.Set("voice_engine", "typing");
                     WindowsVoiceTyping();
                     return;
             }
@@ -385,7 +417,7 @@ namespace AiCad.Ui
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { voice.Dispose(); dictation.Dispose(); autoSend.Dispose(); }
+            if (disposing) { voice.Dispose(); dictation.Dispose(); autoSend.Dispose(); releaseFocus.Dispose(); Commands.KeepPanelFocus(false); }
             base.Dispose(disposing);
         }
 
@@ -401,6 +433,7 @@ namespace AiCad.Ui
         private void StartVoice()
         {
             if (dictation.Running) { dictation.Stop(); SetMic(false); return; }   // 한 번 더 누르면 취소
+            if (Settings.Get("voice_engine") == "typing" && !voice.Running) { WindowsVoiceTyping(); return; }   // 이 PC는 Windows 음성 입력으로
             if (voice.Running)
             {
                 dictateUntil = DateTime.Now.AddSeconds(10);
@@ -414,22 +447,27 @@ namespace AiCad.Ui
                 SetMic(true);
                 status.Set(Theme.Accent, "🎤 말하세요…");
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 SetMic(false);
-                Note("error", VoiceListener.Explain(ex.Message));
                 WindowsVoiceTyping();
             }
             if (Settings.Get("voice_hint_shown") != "1")
             {
                 Settings.Set("voice_hint_shown", "1");
-                Note("info", "🎤 누르고 말하면 입력창에 글자가 들어가요. 확인한 뒤 Enter를 누르세요.\n처음이면 Windows 설정 > 개인 정보 및 보안 > 음성 에서 '온라인 음성 인식'을 켜야 해요.");
+                Note("info", "🎤 누르고 말하면 말한 내용이 입력창에 그대로 들어가요. 확인한 뒤 Enter를 누르세요.");
             }
         }
 
         /// <summary>예비: 입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다</summary>
+        private readonly System.Windows.Forms.Timer releaseFocus = new System.Windows.Forms.Timer { Interval = 60000 };
+
         private void WindowsVoiceTyping()
         {
+            // 말하는 동안 패널이 포커스를 붙잡아서 받아 적은 글자가 입력창에 그대로 들어오게 한다 (보내거나 1분 지나면 풀림)
+            Commands.KeepPanelFocus(true);
+            releaseFocus.Stop(); releaseFocus.Start();
+            status.Set(Theme.Accent, "🎤 말하세요 — 말한 내용이 입력창에 그대로 들어가요 (확인 후 Enter)");
             input.Box.Focus();
             input.Box.SelectionStart = input.Box.TextLength;
             var t = new System.Windows.Forms.Timer { Interval = 150 };
@@ -486,13 +524,37 @@ namespace AiCad.Ui
         }
 
         // ---------------- 동작 ----------------
+        private Panel footer;
+        private const int FooterBase = 150;
+        private int userFooter = FooterBase;   // 손잡이로 정한 입력칸 높이
+
+        /// <summary>입력창 줄 수에 맞춰 아래 칸 높이를 늘린다 (최대 8줄, 넘으면 스크롤)</summary>
+        private void FitFooter()
+        {
+            if (footer == null) return;
+            int lines = input.Box.TextLength == 0 ? 1 : input.Box.GetLineFromCharIndex(input.Box.TextLength) + 1;
+            int lh = TextRenderer.MeasureText("가", input.Box.Font).Height;
+            int extra = Math.Max(0, Math.Min(lines, 8) - 2) * lh;
+            footer.Height = Math.Max(userFooter, FooterBase + extra) + (pin.Visible ? pin.Height : 0);
+            int visibleLines = Math.Max(1, input.Box.ClientSize.Height / Math.Max(1, lh));
+            input.Box.ScrollBars = lines > Math.Max(8, visibleLines) ? ScrollBars.Vertical : ScrollBars.None;
+        }
+
         private void OnInputKey(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Enter && !e.Shift)   // Enter = 보내기, Shift+Enter = 줄바꿈
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;   // AutoCAD 패널은 Enter 글자를 명령줄로 가로채기도 해서, 줄바꿈도 여기서 직접 넣는다
+            e.Handled = true;
+            if (e.Shift)
             {
-                e.SuppressKeyPress = true;
-                Run(input.Box.Text);
+                var tb = input.Box;
+                int at = tb.SelectionStart;
+                tb.SelectedText = Environment.NewLine;
+                tb.SelectionStart = at + Environment.NewLine.Length;
+                tb.ScrollToCaret();
+                return;
             }
+            Run(input.Box.Text);
         }
 
         private void SetBusy(bool b)
@@ -518,6 +580,7 @@ namespace AiCad.Ui
         {
             text = (text ?? "").Trim();
             if (busy || text.Length == 0) return;
+            Commands.KeepPanelFocus(false); releaseFocus.Stop();
             if (session == null) { chat.Add(new Bubble("error", "열린 도면이 없습니다. 도면을 연 뒤 다시 시도하세요.")); return; }
             if (!AiSettings.Ready(AiSettings.Provider))
             {

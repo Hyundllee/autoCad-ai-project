@@ -21,6 +21,10 @@ namespace AiCad.Ui
         public bool Running => proc != null && !proc.HasExited;
 
         /// <summary>마지막 실행 기록 (문제 확인용): %APPDATA%\AiCadAssistant\voice.log</summary>
+        /// <summary>음성 인식 엔진(언어 팩)이 아예 없는 경우 — 이때는 Windows 음성 입력(Win+H)으로 조용히 바꾼다</summary>
+        public static bool IsMissingEngine(string e)
+            => e != null && (e.Contains("NoSpeechLanguage") || e.Contains("TopicLanguageNotSupported") || e.Contains("80070002") || e.Contains("지정된 파일을 찾을 수 없습니다"));
+
         public static string LogPath =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiCadAssistant", "voice.log");
 
@@ -44,7 +48,8 @@ try {
   [void][Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
   $langs = @([Windows.Media.SpeechRecognition.SpeechRecognizer]::SupportedTopicLanguages | ForEach-Object { $_.LanguageTag })
   Say ('INFO os=' + [Environment]::OSVersion.Version + ' langs=' + ($langs -join ','))
-  if ($langs.Count -gt 0 -and -not ($langs -contains $Lang)) { Say ('ERR TopicLanguageNotSupported ' + $Lang); exit 3 }
+  if ($langs.Count -eq 0) { Say 'ERR NoSpeechLanguage'; exit 3 }
+  if (-not ($langs -contains $Lang)) { Say ('ERR TopicLanguageNotSupported ' + $Lang); exit 3 }
   $language = [Windows.Globalization.Language]::new($Lang)
   $rec = [Windows.Media.SpeechRecognition.SpeechRecognizer]::new($language)
   if ($Once) { $rec.Timeouts.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8) } else { $rec.Timeouts.InitialSilenceTimeout = [TimeSpan]::FromSeconds(20) }
@@ -162,6 +167,9 @@ try {
         /// <summary>오류 줄을 알아보기 쉬운 한글 안내로</summary>
         public static string Explain(string err)
         {
+            if (IsMissingEngine(err))
+                return "이 PC에는 Windows 음성 인식 언어가 설치돼 있지 않아요. 설정 > 시간 및 언어 > 언어 및 지역 > 한국어 > 언어 옵션에서 '음성 인식'을 설치하면 👂 항상 듣기를 쓸 수 있어요.";
+
             string e = err ?? "";
             if (e.Contains("80045509") || e.IndexOf("privacy", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "Windows의 '온라인 음성 인식'이 꺼져 있어요. Windows 설정 > 개인 정보 및 보안 > 음성 에서 '온라인 음성 인식'을 켠 뒤 다시 켜 주세요.";

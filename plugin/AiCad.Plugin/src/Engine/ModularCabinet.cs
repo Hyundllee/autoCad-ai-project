@@ -107,6 +107,13 @@ namespace AiCad.Engine
                 { "upper_h", P("number", "위 머릿장 높이 (상하 분절)", "mm", min: 150, max: 1500, required: false, note: "넣으면 몸통·도어를 위아래로 나눔 (경계 판 2장)") },
                 { "panel", P("bool", "앞에 도어 패널 붙이기 (빌트인 식기세척기·가전)", required: false) },
                 { "label", P("string", "칸 이름 (예: 식기건조대, 김치냉장고)", required: false) },
+                { "inner", P("array", "속서랍 (서랍 안쪽, 점선)", required: false,
+                             items: P("object", "속서랍 하나", fields: new Dictionary<string, Param>
+                             {
+                                 { "drawer", P("int", "몇 번째 서랍 (위에서 1)", min: 1, max: 8) },
+                                 { "h", P("number", "속서랍 높이", "mm", min: 40, max: 600) },
+                                 { "from_top", P("number", "서랍 앞판 위에서 속서랍 위까지", "mm", def: 30.0, min: 0, max: 600, required: false) },
+                             }), note: "예: 첫 번째 서랍에 높이 160 → [{\"drawer\":1,\"h\":160}]") },
                 { "cooktop", P("bool", "이 칸 위 상판에 쿡탑(인덕션·가스레인지) — TOP VIEW에 화구 표시, 재단표에 타공", required: false) },
             });
             var d = new Dictionary<string, Param>
@@ -160,6 +167,7 @@ namespace AiCad.Engine
             public double H, UpperH;
             public List<double> Heights;     // 서랍 마이다 (위에서부터)
             public List<double> FrontX;      // 도어 경계
+            public List<double[]> Inner = new List<double[]>();   // 속서랍: [서랍 번호, 높이, 위에서 거리]
         }
 
         private sealed class Lay
@@ -263,6 +271,15 @@ namespace AiCad.Engine
                 var ws = kind == "drawer" ? new List<double> { md.W } : R.SplitWidth(md.W, Math.Max(1, md.Count), unit);
                 md.FrontX = new List<double> { md.X0 };
                 foreach (var w in ws) md.FrontX.Add(md.FrontX[md.FrontX.Count - 1] + w);
+                if (m.ContainsKey("inner") && m["inner"] != null)
+                {
+                    foreach (var io in Sp.Arr(m, "inner").Cast<Dictionary<string, object>>())
+                    {
+                        int k = Sp.I(io, "drawer");
+                        md.Inner.Add(new[] { k, Sp.D(io, "h"), Opt(io, "from_top", 30) });
+                    }
+                    if (kind != "drawer") errors.Add($"{where}.inner: 속서랍은 서랍장(drawer) 칸에만 넣을 수 있습니다");
+                }
                 // 서랍 마이다: 도어 영역에서 서랍 사이 찬넬을 빼고 나눔 (맨 위 서랍의 찬넬 = 목찬넬)
                 if (kind == "drawer")
                 {
@@ -277,6 +294,13 @@ namespace AiCad.Engine
                     }
                     else md.Heights = R.SplitWidth(zone, md.Count, R.N("rounding.height_split_unit"));
                     if (zone < md.Count * 50) errors.Add($"{where}: 서랍 {md.Count}단을 넣기에 높이가 모자랍니다");
+                    foreach (var inn in md.Inner)
+                    {
+                        int k = (int)inn[0];
+                        if (k > md.Count) errors.Add($"{where}.inner: {k}번째 서랍이 없습니다 (서랍 {md.Count}단)");
+                        else if (md.Heights.Count == md.Count && inn[1] + inn[2] > md.Heights[k - 1] - 10)
+                            errors.Add($"{where}.inner: 속서랍 높이 {Canvas.Fmt(inn[1])}(+위 {Canvas.Fmt(inn[2])})가 {k}번째 서랍 앞판 높이 {Canvas.Fmt(md.Heights[k - 1])}보다 큽니다");
+                    }
                 }
                 c.Mods.Add(md);
             }
@@ -428,6 +452,14 @@ namespace AiCad.Engine
                                 double vt = R.N("drawer.v_top_inset"), vb = R.N("drawer.v_bottom_inset"), cx = (m.X0 + m.X1) / 2;
                                 d.Line("DRAWER-V", m.X0, Y(t1 - vt), cx, Y(b1 + vb)); d.Line("DRAWER-V", m.X1, Y(t1 - vt), cx, Y(b1 + vb));
                                 segs.Add(new[] { b1, t1 });
+                                foreach (var inn in m.Inner.Where(q => (int)q[0] == k + 1))
+                                {
+                                    double it = t1 - inn[2], ib = it - inn[1];
+                                    d.SetPart(FV, cn, $"서랍 {k + 1} 속서랍");
+                                    d.Rect("DRAWER-IN", m.X0 + 40, Y(ib), m.X1 - 40, Y(it));
+                                    d.Text((m.X0 + m.X1) / 2 - m.W / 5, Y(ib + 15), $"속서랍 H{Canvas.Fmt(inn[1])}");
+                                    d.Dim(m.X0 + 60, Y(ib), m.X0 + 60, Y(it), m.X0 + 80, Y((ib + it) / 2));
+                                }
                                 if (c.Handle == "bar")
                                 {
                                     var hd = R.O("door.handle");
@@ -445,7 +477,9 @@ namespace AiCad.Engine
                                 yTop = b1 - c.Chan;
                             }
                             d.SetPart(FV, cn, "서랍");
-                            foreach (var sg in segs) d.Dim(xd, Y(sg[0]), xd, Y(sg[1]), xd - 20, Y((sg[0] + sg[1]) / 2));
+                            int ds0 = d.D.Dims.Count;
+                            foreach (var sg in segs.OrderBy(sg => sg[0])) d.Dim(xd, Y(sg[0]), xd, Y(sg[1]), xd - 20, Y((sg[0] + sg[1]) / 2));
+                            d.SpreadNarrow(ds0, true);   // 찬넬 25 같은 좁은 치수 글자는 옆으로
                         }
                         break;
                     case "hood":
@@ -539,6 +573,12 @@ namespace AiCad.Engine
                                     d.SetPart(IV, cn, $"서랍 {k + 1} 몸통");
                                     d.Rect("DRAWER", il + gap, Y(bt), ir - gap, Y(tt));
                                     d.Text((il + ir) / 2, Y((bt + tt) / 2), R.S("drawer.label"));
+                                }
+                                foreach (var inn in m.Inner.Where(q => (int)q[0] == k + 1))
+                                {
+                                    double it = t1 - inn[2], ib = it - inn[1];
+                                    d.SetPart(IV, cn, $"서랍 {k + 1} 속서랍");
+                                    d.Rect("DRAWER-IN", il + gap + 25, Y(ib), ir - gap - 25, Y(it));
                                 }
                                 yTop = b1 - c.Chan;
                             }
@@ -698,6 +738,7 @@ namespace AiCad.Engine
                 {
                     foreach (var h in m.Heights) p.AddPanel("서랍 마이다", DT, m.W, h, 1, m.Label);
                     p.AddHw("서랍 레일", null, m.Count, m.Label + " (언더레일 세트)");
+                    foreach (var inn in m.Inner) p.AddHw("속서랍", m.W - 2 * T - 50, 1, $"{(int)inn[0]}번째 서랍 안, 높이 {Canvas.Fmt(inn[1])} — 레일 포함");
                     if (m.UpperH > 0) { p.AddPanel("머릿장 도어", DT, m.W, m.UpperH, 1); hinges += 1; }
                     continue;
                 }

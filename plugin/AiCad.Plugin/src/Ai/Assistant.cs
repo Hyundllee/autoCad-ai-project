@@ -76,6 +76,9 @@ namespace AiCad.Ai
             sb.Append("- 모든 가구 공통: views(그릴 도면만: front/interior/top, 예: '평면도 빼줘' → ['front','interior']), notes(도면 메모: 자재·색상·시공 메모). " +
                       "칸 목록 가구: handle('bar' = 바 손잡이, 'none' = 찬넬·푸시), 칸 cooktop:true(쿡탑·인덕션 자리). " +
                       "현장명·고객·날짜 → set_drawing_info, '똑같은 장 하나 더'·'폭만 다르게' → copy_furniture.\n");
+            sb.Append("- 서랍 안 속서랍 → 그 칸 inner:[{drawer:번호(위에서 1), h:높이}] (점선으로 그림). " +
+                      "사양으로 표현할 수 없는 표시(점선·선·사각형·글자)는 그 가구 extras에 넣는다 (좌표: 왼쪽 벽 안쪽·바닥 기준 mm, 다시 그려도 남음). " +
+                      "좁은 치수 글자(휠라 20 등)는 엔진이 자동으로 밖으로 뺀다. '못 한다'고 하기 전에 extras로 할 수 있는지 먼저 본다.\n");
             sb.Append("\n## 기억\n");
             sb.Append("- 사용자가 '기억해', '앞으로 항상', '다음에도'라고 하면 remember로 저장한다. 작도 규칙 숫자면 rule·value를 넣어 바로 도면에 반영한다.\n");
             sb.Append("- '이 셔츠(옷) 모양 기억해'처럼 도면에 그린 모양을 기억하라고 하면 save_symbol. 저장된 기억을 지우라고 하면 forget / reset_symbol.\n");

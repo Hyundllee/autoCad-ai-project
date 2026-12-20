@@ -117,6 +117,7 @@ namespace AiCad
                 var dim = new RotatedDimension(vertical ? Math.PI / 2 : 0, P3(dm.P), P3(dm.Q), P3(dm.Loc),
                                                dm.Text ?? "", dimStyleId);
                 Add(dim, dm.Layer, dm.Owner, dm.Part);
+                if (dm.TextAt.HasValue) dim.TextPosition = P3(dm.TextAt.Value);   // 좁은 치수: 글자를 치수선 밖으로
             }
             foreach (var t in d.Texts)
             {

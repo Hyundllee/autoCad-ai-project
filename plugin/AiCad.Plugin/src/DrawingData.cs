@@ -18,7 +18,12 @@ namespace AiCad
     public sealed class PlineE { public string Layer, Owner, Part; public List<Pt> Pts = new List<Pt>(); public bool Closed; }
     public sealed class ArcE { public string Layer, Owner, Part; public Pt C; public double R, A1, A2; }
     public sealed class HatchE { public string Layer, Owner, Part; public double X0, Y0, X1, Y1; }
-    public sealed class DimE { public string Layer, Owner, Part; public Pt P, Q, Loc; public string Text; }
+    public sealed class DimE
+    {
+        public string Layer, Owner, Part; public Pt P, Q, Loc; public string Text;
+        /// <summary>치수 글자 위치를 따로 정할 때 (좁은 치수는 글자를 밖으로). null이면 AutoCAD 기본 (가운데)</summary>
+        public Pt? TextAt;
+    }
     public sealed class TextE { public string Layer, Owner, Part; public Pt At; public double H; public string S; }
 
     public sealed class StyleInfo

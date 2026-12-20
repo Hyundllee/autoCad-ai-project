@@ -36,6 +36,12 @@ namespace AiCad
         private static PaletteSet palette;
         internal static ChatPanel Panel;
 
+        /// <summary>음성 입력 중에는 패널이 키보드 포커스를 놓지 않게 (마우스가 도면으로 가도 글자가 명령줄로 새지 않게)</summary>
+        internal static void KeepPanelFocus(bool on)
+        {
+            try { if (palette != null) palette.KeepFocus = on; } catch (System.Exception) { }
+        }
+
         /// <summary>AI 채팅 패널을 열고 닫는다.</summary>
         [CommandMethod("AICAD", "AICHAT", CommandFlags.Modal)]
         public void AiChat()

@@ -126,6 +126,35 @@ namespace AiCad.Engine
             c.Part = null;
         }
 
+        /// <summary>직접 넣는 도형·글자 (extras): 가구 기준 좌표 → 도면 좌표</summary>
+        private static void DrawExtras(Canvas c, Dictionary<string, object> spec, double oy)
+        {
+            if (!(spec.TryGetValue("extras", out object eo) && eo is List<object> list) || list.Count == 0) return;
+            double ix = c.R.N("layout.interior_offset_x");
+            double py = oy - c.R.N("layout.topview_offset_y") - c.BelowExtra;
+            foreach (var o in list.OfType<Dictionary<string, object>>())
+            {
+                string v = Convert.ToString(o["view"], CultureInfo.InvariantCulture), sh = Convert.ToString(o["shape"], CultureInfo.InvariantCulture);
+                c.BeginView(v);
+                Func<double, double> X = x => (v == "interior" ? ix : 0) + x;
+                Func<double, double> Yy = y => v == "top" ? py - y : oy + y;
+                double x0 = SpecD(o, "x0", 0), y0 = SpecD(o, "y0", 0), x1 = SpecD(o, "x1", x0), y1 = SpecD(o, "y1", y0);
+                bool dashed = o.TryGetValue("dashed", out object db) && db is bool bd && bd;
+                string layer = dashed ? "EXTRA-HIDDEN" : "EXTRA";
+                string txt = o.TryGetValue("text", out object to) && to != null ? Convert.ToString(to, CultureInfo.InvariantCulture) : null;
+                c.Part = "추가 표시" + (txt != null ? " · " + txt : "");
+                if (sh == "line") c.Line(layer, X(x0), Yy(y0), X(x1), Yy(y1));
+                else if (sh == "rect")
+                {
+                    c.Rect(layer, X(Math.Min(x0, x1)), Math.Min(Yy(y0), Yy(y1)), X(Math.Max(x0, x1)), Math.Max(Yy(y0), Yy(y1)));
+                    if (txt != null) c.Text(X((x0 + x1) / 2), (Yy(y0) + Yy(y1)) / 2, txt);
+                }
+                else if (txt != null) c.Text(X(x0), Yy(y0), txt);
+            }
+            c.Part = null;
+            c.BeginView("");
+        }
+
         /// <summary>도면 정보: 첫 가구 위에 "현장 ○○ · 고객 ○○ · 작성 ○○ · 날짜 ○○"</summary>
         private void DrawInfo(Canvas c, Dictionary<string, object> spec, double oy)
         {
@@ -192,6 +221,7 @@ namespace AiCad.Engine
                 res.Info.Add(ft.Build(canvas, specs[i], oy));
                 res.Parts.Add(ft.Parts(rules, specs[i]));
                 DrawNotes(canvas, specs[i], notes, oy);
+                DrawExtras(canvas, specs[i], oy);
                 if (i == 0) DrawInfo(canvas, specs[i], oy + (notes.Count > 0 ? 150 + notes.Count * NoteGap(rules) : 0));
                 canvas.HiddenViews.Clear();
                 prevMin = overlay ? Math.Min(prevMin, MinY(canvas.D, canvas.Owner, oy)) : MinY(canvas.D, canvas.Owner, oy);

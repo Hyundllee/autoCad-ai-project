@@ -322,6 +322,31 @@ class P {
       Check(Assistant.ResultSummary(inf).Contains("현장 OO아파트"), "도면 정보 결과 표시");
       var r10 = Project.FromJson(t10.Project.ToJson()); Check(r10.Info.Count == 3, "도면 정보가 도면 파일에 저장·다시 읽힘");
     }
+    Console.WriteLine("[치수 글자 겹침 · 속서랍 · 직접 그리기]");
+    {
+      var t11 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "kitchen_sample.json"))), Rules.Default());
+      BuildResult b11 = t11.Project.Build(t11.Rules); t11.OnChanged = (pp, b) => b11 = b;
+      var f20 = b11.Drawing.Dims.Where(x => Math.Abs(x.P.Y - x.Q.Y) < 1e-6 && Math.Abs(Math.Abs(x.Q.X - x.P.X) - 20) < 1e-6 && x.P.Y == 2300).ToList();
+      Check(f20.Count >= 2 && f20.All(x => x.TextAt.HasValue) && f20.Any(x => x.TextAt.Value.X < 0), "휠라 20 치수 글자를 밖으로 (왼쪽 휠라는 왼쪽 바깥)");
+      var w445 = b11.Drawing.Dims.First(x => Math.Abs(Math.Abs(x.Q.X - x.P.X) - 445) < 1e-6 && x.P.Y == 2300);
+      Check(!w445.TextAt.HasValue, "넓은 치수(445)는 그대로 가운데");
+      var mods = (System.Collections.Generic.List<object>)MiniJson.Clone(t11.Project.Find("주방 하부장")["modules"]);
+      ((System.Collections.Generic.Dictionary<string, object>)mods[4])["inner"] = new System.Collections.Generic.List<object> { new System.Collections.Generic.Dictionary<string, object> { { "drawer", 1.0 }, { "h", 160.0 } } };
+      t11.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", "주방 하부장" }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "modules", mods } } } } }, out bool g1);
+      var inr = b11.Drawing.Rects.Where(r => r.Layer == "DRAWER-IN").ToList();
+      Check(g1 && inr.Count == 2 && inr.All(r => Math.Abs(r.Y1 - r.Y0 - 160) < 1e-6) && b11.Drawing.Texts.Any(x => x.S == "속서랍 H160"), "속서랍 H160 점선 (정면도 + 내부도)");
+      Check(t11.Rules.O("style").ContainsKey("hidden_layers") && ((System.Collections.Generic.List<object>)t11.Rules.O("style")["hidden_layers"]).Contains("DRAWER-IN"), "속서랍 레이어는 점선");
+      Check(b11.Parts[0].Hardware.Any(h => h.Name == "속서랍"), "재단표에 속서랍");
+      mods = (System.Collections.Generic.List<object>)MiniJson.Clone(mods);
+      ((System.Collections.Generic.Dictionary<string, object>)((System.Collections.Generic.List<object>)((System.Collections.Generic.Dictionary<string, object>)mods[4])["inner"])[0])["h"] = 400.0;
+      string ge = t11.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", "주방 하부장" }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "modules", mods } } } } }, out bool g2);
+      Check(!g2 && ge.Contains("서랍 앞판 높이 345"), "속서랍이 서랍보다 크면 안내");
+      var ex = new System.Collections.Generic.List<object> {
+        new System.Collections.Generic.Dictionary<string, object> { { "view", "front" }, { "shape", "line" }, { "x0", 100.0 }, { "y0", 1000.0 }, { "x1", 900.0 }, { "y1", 1000.0 }, { "dashed", true } },
+        new System.Collections.Generic.Dictionary<string, object> { { "view", "top" }, { "shape", "rect" }, { "x0", 0.0 }, { "y0", 0.0 }, { "x1", 300.0 }, { "y1", 300.0 }, { "text", "콘센트" } } };
+      string g3r = t11.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", "주방 하부장" }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "extras", ex } } } } }, out bool g3);
+      Check(g3 && b11.Drawing.Lines.Any(l => l.Layer == "EXTRA-HIDDEN" && l.P.Y == 1000 && l.P.X == 100) && b11.Drawing.Texts.Any(x => x.S == "콘센트" && x.At.Y < -1000), "extras: 정면도 점선 + TOP VIEW 사각형·글자");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));
