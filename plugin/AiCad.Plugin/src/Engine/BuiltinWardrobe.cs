@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using static AiCad.Engine.Param;
 
 namespace AiCad.Engine
@@ -44,8 +45,12 @@ namespace AiCad.Engine
 
         private sealed class Calc
         {
-            public double W, H, F, BOT, TOP, CBOT, T, HEAD, INNER, DW, CW, y0, y1, yc0, CARC, LOWER, UPPER;
+            public double W, H, F, BOT, TOP, CBOT, T, HEAD, INNER, y0, y1, yc0, CARC, LOWER, UPPER;
             public int NCAB, NDOOR;
+            /// <summary>도어 폭·통 폭 (rounding.width_split_unit 단위로 나눔)과 왼쪽 끝 위치 (마감재 안쪽 기준)</summary>
+            public List<double> DWs, CWs, DoorX, CabX;
+            /// <summary>마감재 아래 끝 (정면도·내부도)</summary>
+            public double FillerBotFront, FillerBotInterior;
         }
 
         private static Calc Compute(Rules R, Dictionary<string, object> s)
@@ -57,38 +62,64 @@ namespace AiCad.Engine
                 T = R.N("material.panel_t"), HEAD = Sp.D(s, "head_h"), NCAB = Sp.I(s, "cabinets"), NDOOR = Sp.I(s, "doors"),
             };
             c.INNER = c.W - 2 * c.F;
-            c.DW = c.INNER / c.NDOOR; c.CW = c.INNER / c.NCAB;
+            // 통 폭 → 도어 폭: 도어 수가 통 수의 배수면 통마다 나눠서 도어 경계가 통 경계와 맞게
+            double unit = R.NOr("rounding.width_split_unit", 0);
+            c.CWs = R.SplitWidth(c.INNER, c.NCAB, unit);
+            if (unit > 0 && c.NDOOR % c.NCAB == 0)
+            {
+                c.DWs = new List<double>();
+                foreach (var w in c.CWs) c.DWs.AddRange(R.SplitWidth(w, c.NDOOR / c.NCAB, unit));
+            }
+            else c.DWs = R.SplitWidth(c.INNER, c.NDOOR, unit);
+            c.CabX = Edges(c.F, c.CWs, unit); c.DoorX = Edges(c.F, c.DWs, unit);
             c.y0 = c.BOT; c.y1 = c.H - c.TOP; c.yc0 = c.CBOT;
             c.CARC = c.y1 - c.yc0;                                   // 몸통 전체 높이
             double secTot = c.CARC - (5 * c.T + c.HEAD);             // 판 5장 + 머릿장 제외한 옷칸 합
             c.LOWER = R.RoundHeight(2 * c.T + secTot / 2);           // 하부장 높이 (0/5 단위)
             c.UPPER = c.CARC - c.LOWER;
+            c.FillerBotFront = R.NOr("filler.front_to_floor", 0) == 1 ? 0 : c.y0;
+            c.FillerBotInterior = R.NOr("filler.interior_to_floor", 0) == 1 ? 0 : c.y0;
             return c;
+        }
+
+        /// <summary>폭 목록 → 경계 위치 (단위가 0이면 예전과 같은 F + i × 폭)</summary>
+        private static List<double> Edges(double start, List<double> widths, double unit)
+        {
+            var xs = new List<double> { start };
+            for (int i = 0; i < widths.Count; i++)
+                xs.Add(unit > 0 ? xs[i] + widths[i] : start + (i + 1) * widths[i]);
+            return xs;
+        }
+
+        /// <summary>계산 결과에 넣을 폭: 모두 같으면 숫자 하나, 다르면 목록</summary>
+        private static object WidthInfo(List<double> ws)
+        {
+            foreach (var w in ws) if (Math.Abs(w - ws[0]) > 1e-9) return ws.ConvertAll(x => (object)x);
+            return ws[0];
         }
 
         public Dictionary<string, object> Build(Canvas d, Dictionary<string, object> spec, double oy)
         {
             var R = d.R; var c = Compute(R, spec);
-            double W = c.W, H = c.H, F = c.F, BOT = c.BOT, T = c.T, HEAD = c.HEAD, DW = c.DW, CW = c.CW;
+            double W = c.W, H = c.H, F = c.F, BOT = c.BOT, T = c.T, HEAD = c.HEAD;
             double y0 = c.y0, y1 = c.y1, yc0 = c.yc0, LOWER = c.LOWER;
             int NCAB = c.NCAB, NDOOR = c.NDOOR;
             double WALL = R.N("layout.wall_t");
             Func<double, double> Y = v => oy + v;
 
-            void Walls(double ox, string view)
+            void Walls(double ox, string view, double fb)
             {
                 d.SetPart(view, 0, "벽·바닥");
                 d.Rect("A-WALL", ox - WALL, Y(0), ox, Y(H)); d.Rect("A-WALL", ox + W, Y(0), ox + W + WALL, Y(H));
                 d.Hatch(ox - WALL, Y(0), ox, Y(H)); d.Hatch(ox + W, Y(0), ox + W + WALL, Y(H));
                 d.Line("A-FLOOR", ox - WALL, Y(0), ox + W + WALL, Y(0)); d.Line("A-FLOOR", ox, Y(H), ox + W, Y(H));
-                d.SetPart(view, 0, "왼쪽 마감재"); d.Rect("FILLER", ox, Y(y0), ox + F, Y(y1));
-                d.SetPart(view, 0, "오른쪽 마감재"); d.Rect("FILLER", ox + W - F, Y(y0), ox + W, Y(y1));
+                d.SetPart(view, 0, "왼쪽 마감재"); d.Rect("FILLER", ox, Y(fb), ox + F, Y(y1));
+                d.SetPart(view, 0, "오른쪽 마감재"); d.Rect("FILLER", ox + W - F, Y(fb), ox + W, Y(y1));
             }
 
             // ---------- 정면도 (도어) ----------
-            Walls(0, "도어 도면");
-            var xs = new List<double>();
-            for (int i = 0; i <= NDOOR; i++) xs.Add(F + i * DW);
+            Walls(0, "도어 도면", c.FillerBotFront);
+            var xs = c.DoorX;
             for (int i = 0; i < NDOOR; i++)
             {
                 double a = xs[i], b = xs[i + 1];
@@ -105,7 +136,7 @@ namespace AiCad.Engine
 
             // ---------- 내부도 (몸통) ----------
             double ox2 = R.N("layout.interior_offset_x");
-            Walls(ox2, "몸통 도면");
+            Walls(ox2, "몸통 도면", c.FillerBotInterior);
             double yb = yc0 + T, ys_a = yc0 + LOWER - T, ys_b = yc0 + LOWER + T;
             double yt = y1 - T, yh = yt - HEAD, ys2 = yh - T;
             var gar = spec.ContainsKey("garments") ? Sp.Obj(spec, "garments") : null;
@@ -113,7 +144,7 @@ namespace AiCad.Engine
             double labDy = R.N("style.label_above_shelf");
             for (int ci = 0; ci < NCAB; ci++)
             {
-                double L = ox2 + F + ci * CW, Rr = L + CW, il = L + T, ir = Rr - T;
+                double L = ox2 + c.CabX[ci], Rr = ox2 + c.CabX[ci + 1], il = L + T, ir = Rr - T;
                 int cn = ci + 1; const string V = "몸통 도면";
                 var boards = new[] { new[] { L, yc0, il, y1 }, new[] { ir, yc0, Rr, y1 }, new[] { il, yc0, ir, yb }, new[] { il, yt, ir, y1 },
                                      new[] { il, ys_a, ir, ys_a + T }, new[] { il, ys_a + T, ir, ys_b } };   // 분절 경계: 판 2장
@@ -150,7 +181,7 @@ namespace AiCad.Engine
                 }
             }
             var top2 = new List<double> { ox2 };
-            for (int ci = 0; ci <= NCAB; ci++) top2.Add(ox2 + F + ci * CW);
+            for (int ci = 0; ci <= NCAB; ci++) top2.Add(ox2 + c.CabX[ci]);
             top2.Add(ox2 + W);
             d.ChainTop(top2, Y(H), ox2, ox2 + W);
             d.ChainLeft(ox2 - WALL, new[] { 0, yc0, ys_a + T, y1, H }, 0, H, Y);    // 장 한통 높이 (바닥판·천판 포함)
@@ -158,7 +189,7 @@ namespace AiCad.Engine
 
             return new Dictionary<string, object>
             {
-                { "id", Sp.S(spec, "id") }, { "door_w", DW }, { "cab_w", CW }, { "lower", LOWER }, { "upper", c.UPPER },
+                { "id", Sp.S(spec, "id") }, { "door_w", WidthInfo(c.DWs) }, { "cab_w", WidthInfo(c.CWs) }, { "lower", LOWER }, { "upper", c.UPPER },
                 { "sec_lower", LOWER - 2 * T }, { "sec_upper", c.UPPER - 3 * T - HEAD }, { "door_h", y1 - y0 },
             };
         }
@@ -169,20 +200,23 @@ namespace AiCad.Engine
             double T = c.T, DT = R.N("door.thickness");
             double? D = spec.ContainsKey("depth") ? Sp.D(spec, "depth") : (double?)null;   // 없으면 '?'
             var p = new Parts(Sp.S(spec, "id"));
-            double iw = c.CW - 2 * T; int n = c.NCAB;
-            p.AddPanel("도어", DT, c.DW, c.y1 - c.y0, c.NDOOR, "여닫이");
-            p.AddPanel("마감재", null, c.F, c.y1 - c.y0, 2, "양옆, 두께·깊이 현장 확인");
+            int n = c.NCAB;
+            foreach (var w in c.DWs) p.AddPanel("도어", DT, w, c.y1 - c.y0, 1, "여닫이");
+            double fillLen = c.y1 - Math.Min(c.FillerBotFront, c.FillerBotInterior);
+            p.AddPanel("마감재", null, c.F, fillLen, 2, "양옆, 두께·깊이 현장 확인");
             p.AddHw("경첩", null, c.NDOOR, "도어 수 기준 — 도어당 경첩 수(높이에 따라 3~4개)를 곱해서 발주");
+            var iws = c.CWs.ConvertAll(w => w - 2 * T);   // 통 안쪽 폭 (바닥·천판·선반)
             p.AddPanel("하부장 측판", T, D, c.LOWER, 2 * n);
-            p.AddPanel("하부장 바닥판·천판", T, iw, D, 2 * n);
+            foreach (var iw in iws) p.AddPanel("하부장 바닥판·천판", T, iw, D, 2);
             p.AddPanel("상부장 측판", T, D, c.UPPER, 2 * n);
-            p.AddPanel("상부장 바닥판·천판", T, iw, D, 2 * n);
-            p.AddPanel("이동선반", T, iw, D, n, "머릿장 아래, 깊이 조정 가능");
-            p.AddHw("옷봉", iw, 2 * n, "통마다 상·하 1개, 길이 = 통 안쪽 폭");
+            foreach (var iw in iws) p.AddPanel("상부장 바닥판·천판", T, iw, D, 2);
+            foreach (var iw in iws) p.AddPanel("이동선반", T, iw, D, 1, "머릿장 아래, 깊이 조정 가능");
+            foreach (var g in iws.GroupBy(x => x)) p.AddHw("옷봉", g.Key, 2 * g.Count(), "통마다 상·하 1개, 길이 = 통 안쪽 폭");
             p.AddHw("옷봉 브라켓", null, 4 * n);
             if (spec.ContainsKey("drawer"))
             {
                 var drw = Sp.Obj(spec, "drawer"); double fill = R.N("drawer.side_filler");
+                double iw = iws[Sp.I(drw, "cabinet") - 1];
                 p.AddPanel("서랍 위 선반", T, iw, D, 1, "손 넣는 공간 위");
                 p.AddPanel("서랍 도어", DT, iw - 2 * fill, Sp.D(drw, "h"), 1, "언더레일");
                 p.AddPanel("서랍 옆 마감재", null, fill, Sp.D(drw, "h"), 2, "경첩 간섭 회피");

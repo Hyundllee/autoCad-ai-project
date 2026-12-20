@@ -14,7 +14,14 @@
 
   "rounding": {
     "height_split_unit": 5,
-    "eq_remainder": "last"
+    "eq_remainder": "last",
+    "width_split_unit": 5,
+    "eq_width_unit": 1
+  },
+
+  "filler": {
+    "front_to_floor": 0,
+    "interior_to_floor": 1
   },
 
   "drawer": {

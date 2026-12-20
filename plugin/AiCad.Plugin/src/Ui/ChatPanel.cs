@@ -19,6 +19,11 @@ namespace AiCad.Ui
         private readonly PillButton ear = new PillButton("👂 동구리");
         private readonly Label pin = new Label();
         private readonly VoiceListener voice = new VoiceListener();
+        /// <summary>🎤 말하기: 한 문장만 듣는 음성 인식 (동구리가 꺼져 있을 때)</summary>
+        private readonly VoiceListener dictation = new VoiceListener();
+        /// <summary>동구리가 켜져 있을 때 🎤를 누르면: 이 시각까지 들은 말은 부르는 말 없이 입력창으로</summary>
+        private DateTime dictateUntil = DateTime.MinValue;
+        private bool voiceErrorShown;
         private readonly System.Windows.Forms.Timer autoSend = new System.Windows.Forms.Timer { Interval = 1300 };
         private string pinText, autoText;
         private DateTime waitRequestUntil = DateTime.MinValue;
@@ -118,9 +123,11 @@ namespace AiCad.Ui
             pin.VisibleChanged += (s, e) => { if (pin.Parent != null) pin.Parent.Height = 150 + (pin.Visible ? pin.Height : 0); };
             autoSend.Tick += (s, e) => { autoSend.Stop(); if (!busy && autoText != null && input.Box.Text.Trim() == autoText) Run(autoText); autoText = null; };
             voice.OnLine = (k, t) => { if (IsHandleCreated) BeginInvoke((Action)(() => OnVoice(k, t))); };
-            voice.OnExit = code => { if (IsHandleCreated) BeginInvoke((Action)(() => { if (code != 0) SetListening(false); })); };
+            voice.OnExit = code => { if (IsHandleCreated) BeginInvoke((Action)(() => OnListenExit(code))); };
+            dictation.OnLine = (k, t) => { if (IsHandleCreated) BeginInvoke((Action)(() => OnDictation(k, t))); };
+            dictation.OnExit = code => { if (IsHandleCreated) BeginInvoke((Action)(() => SetMic(false))); };
             mic.Click += (s, e) => StartVoice();
-            tips.SetToolTip(mic, "Windows 음성 입력(Win+H)으로 말하면 입력창에 글자가 들어가요");
+            tips.SetToolTip(mic, "누르고 말하면 입력창에 글자가 들어가요 (보내기는 Enter)");
             send.Anchor = stop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             send.Click += (s, e) => Run(input.Box.Text);
             stop.Click += (s, e) => cts?.Cancel();
@@ -222,7 +229,9 @@ namespace AiCad.Ui
         {
             if (on)
             {
-                try { voice.Start(); }
+                voiceErrorShown = false;
+                dictation.Stop(); SetMic(false);
+                try { voice.Start(VoiceLang); }
                 catch (Exception ex) { Note("error", VoiceListener.Explain(ex.Message)); on = false; }
             }
             else voice.Stop();
@@ -244,17 +253,27 @@ namespace AiCad.Ui
                     }
                     return;
                 case "ERR":
-                    Note("error", VoiceListener.Explain(text));
+                    if (!voiceErrorShown) { voiceErrorShown = true; Note("error", VoiceListener.Explain(text)); }
                     SetListening(false);
                     return;
                 case "STATUS":
-                    return;   // 조용해서 시간 초과 등은 무시하고 계속 듣는다
+                    // 시간 초과·못 알아들음은 조용히 계속 듣는다. 네트워크·마이크 문제는 상태 줄에 보여 준다 (3번 연속이면 ERR로 옴)
+                    if (text != "TimeoutExceeded" && text != "NoMatch" && text != "UserCanceled" && text != "PauseLimitExceeded")
+                        status.Set(Theme.Warn, "👂 음성 인식: " + StatusText(text));
+                    return;
                 case "TEXT":
                     break;
                 default:
-                    return;
+                    return;   // INFO 등은 기록(voice.log)에만
             }
             string request;
+            if (DateTime.Now < dictateUntil)              // 🎤를 눌렀을 때: 부르는 말 없이 입력창에 넣기만
+            {
+                dictateUntil = DateTime.MinValue;
+                SetMic(false);
+                InsertDictated(text);
+                return;
+            }
             if (DateTime.Now < waitRequestUntil)          // 방금 "동구리"만 부르고 이어서 말한 요청
             {
                 waitRequestUntil = DateTime.MinValue;
@@ -279,6 +298,73 @@ namespace AiCad.Ui
             autoSend.Stop(); autoSend.Start();   // 잠깐 보여 주고 보낸다 (그 사이 고치면 안 보냄)
         }
 
+        private static string VoiceLang
+        {
+            get { string l = Settings.Get("voice_lang"); return string.IsNullOrWhiteSpace(l) ? "ko-KR" : l.Trim(); }
+        }
+
+        private static string StatusText(string st)
+        {
+            switch (st)
+            {
+                case "NetworkFailure": return "인터넷 연결이 안 돼요";
+                case "MicrophoneUnavailable": return "마이크를 찾지 못했어요";
+                case "AudioQualityFailure": return "소리가 작거나 시끄러워요";
+                default: return st;
+            }
+        }
+
+        /// <summary>항상 듣기가 끝났을 때: 오류 줄 없이 끝났으면 이유를 알려 준다</summary>
+        private void OnListenExit(int code)
+        {
+            if (!voice.Running && ear.Primary)
+            {
+                if (code != 0 && !voiceErrorShown)
+                {
+                    voiceErrorShown = true;
+                    Note("error", $"음성 인식이 멈췄어요 (코드 {code}). [👂]을 다시 눌러 보고, 계속 안 되면 이 파일 내용을 보내 주세요:\n{VoiceListener.LogPath}");
+                }
+                SetListening(false);
+            }
+        }
+
+        private void SetMic(bool on)
+        {
+            mic.Text = on ? "🎙 말하세요…" : "🎤 말하기";
+            mic.Primary = on;
+            mic.Invalidate();
+        }
+
+        /// <summary>🎤로 들은 말을 입력창 끝에 넣는다 (보내지는 않음)</summary>
+        private void InsertDictated(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            string cur = input.Box.Text;
+            input.Box.Text = cur.Length == 0 || cur.EndsWith(" ") ? cur + text.Trim() : cur + " " + text.Trim();
+            input.Box.SelectionStart = input.Box.TextLength;
+            input.Box.Focus();
+            status.Set(Theme.Accent, "🎤 받아 적었어요 · Enter로 보내기");
+        }
+
+        private void OnDictation(string kind, string text)
+        {
+            switch (kind)
+            {
+                case "TEXT":
+                    SetMic(false);
+                    InsertDictated(text);
+                    return;
+                case "STATUS":
+                    if (text == "TimeoutExceeded" || text == "NoMatch") { SetMic(false); status.Set(Theme.Muted, "🎤 못 알아들었어요. 다시 눌러서 말해 주세요"); }
+                    return;
+                case "ERR":
+                    SetMic(false);
+                    Note("error", VoiceListener.Explain(text) + "\n대신 Windows 음성 입력(Win+H)을 켜 볼게요.");
+                    WindowsVoiceTyping();
+                    return;
+            }
+        }
+
         /// <summary>지금 마우스가 가리키는 곳을 '여기'로 기억하고 도면에서 잠깐 강조</summary>
         private void PinHere()
         {
@@ -299,7 +385,7 @@ namespace AiCad.Ui
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { voice.Dispose(); autoSend.Dispose(); }
+            if (disposing) { voice.Dispose(); dictation.Dispose(); autoSend.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -307,8 +393,42 @@ namespace AiCad.Ui
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 
-        /// <summary>입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다. 말한 내용이 입력창에 글자로 들어온다.</summary>
+        /// <summary>
+        /// 🎤 말하기: 플러그인이 직접 한 문장을 듣고 입력창에 넣는다 (동구리와 같은 Microsoft 음성 인식).
+        /// 예전에는 Windows 음성 입력(Win+H)을 눌러 줬는데, AutoCAD 패널은 마우스가 도면으로 가면 입력 포커스를 잃어서
+        /// 글자가 명령줄로 들어가거나 아무 반응이 없었다 → 직접 듣는 방식으로 바꾸고, 실패할 때만 Win+H를 쓴다.
+        /// </summary>
         private void StartVoice()
+        {
+            if (dictation.Running) { dictation.Stop(); SetMic(false); return; }   // 한 번 더 누르면 취소
+            if (voice.Running)
+            {
+                dictateUntil = DateTime.Now.AddSeconds(10);
+                SetMic(true);
+                status.Set(Theme.Accent, "🎤 말하세요… (부르는 말 없이)");
+                return;
+            }
+            try
+            {
+                dictation.Start(VoiceLang, once: true);
+                SetMic(true);
+                status.Set(Theme.Accent, "🎤 말하세요…");
+            }
+            catch (Exception ex)
+            {
+                SetMic(false);
+                Note("error", VoiceListener.Explain(ex.Message));
+                WindowsVoiceTyping();
+            }
+            if (Settings.Get("voice_hint_shown") != "1")
+            {
+                Settings.Set("voice_hint_shown", "1");
+                Note("info", "🎤 누르고 말하면 입력창에 글자가 들어가요. 확인한 뒤 Enter를 누르세요.\n처음이면 Windows 설정 > 개인 정보 및 보안 > 음성 에서 '온라인 음성 인식'을 켜야 해요.");
+            }
+        }
+
+        /// <summary>예비: 입력창에 커서를 두고 Windows 음성 입력(Win+H)을 켠다</summary>
+        private void WindowsVoiceTyping()
         {
             input.Box.Focus();
             input.Box.SelectionStart = input.Box.TextLength;
@@ -316,6 +436,7 @@ namespace AiCad.Ui
             t.Tick += (s, e) =>
             {
                 t.Stop(); t.Dispose();
+                input.Box.Focus();
                 const byte VK_LWIN = 0x5B, VK_H = 0x48; const uint UP = 0x0002;
                 try
                 {
@@ -327,11 +448,6 @@ namespace AiCad.Ui
                 catch (Exception) { Note("error", "음성 입력을 켜지 못했어요. 입력창을 누른 뒤 키보드에서 Windows 키 + H를 눌러 보세요."); }
             };
             t.Start();
-            if (Settings.Get("voice_hint_shown") != "1")
-            {
-                Settings.Set("voice_hint_shown", "1");
-                Note("info", "🎤 말하면 입력창에 글자가 들어가요. 다 말한 뒤 Enter를 누르세요.\n처음이면 Windows 설정 > 시간 및 언어 > 음성에서 한국어 음성 인식을 켜야 할 수 있어요.");
-            }
         }
 
         /// <summary>상태 줄 비용: 이번 요청 · 이 도면 누적 (Claude만 원 단위, 그 외는 토큰 수)</summary>

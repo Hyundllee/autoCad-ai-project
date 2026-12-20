@@ -209,6 +209,38 @@ class P {
       t8.Pointer = null;
       Check(!as8.Prompt().Dynamic.Contains("가리킨 곳"), "가리킨 곳 없으면 안 넣음");
     }
+    Console.WriteLine("[작도 규칙 바꾸기: 폭 0/5단위 · 마감재 바닥까지]");
+    {
+      UserMemory.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aicad_mem_rule_test.json");
+      if (File.Exists(UserMemory.FilePath)) File.Delete(UserMemory.FilePath);
+      var pj = Project.FromJson("{\"name\":\"t\",\"furniture\":[{\"id\":\"가구1\",\"type\":\"builtin_wardrobe\",\"wall_w\":2400,\"wall_h\":2340,\"depth\":600,\"cabinets\":3,\"doors\":6}]}");
+      var t7 = new DrawingTools(pj, Rules.Default());
+      BuildResult lb = null; t7.OnChanged = (pp, b) => lb = b;
+      var br7 = pj.Build(t7.Rules);
+      Func<BuildResult, System.Collections.Generic.List<double>> doorWs = b => b.Drawing.Rects.Where(r => r.Layer == "DOOR").Select(r => Math.Round(r.X1 - r.X0, 6)).ToList();
+      var dws = doorWs(br7);
+      Check(dws.Count == 6 && dws.All(w => w % 5 == 0) && Math.Abs(dws.Sum() - 2360) < 1e-6, "기본: 도어 폭 0/5단위 (" + string.Join("/", dws) + ")");
+      var cabL = br7.Drawing.Rects.Where(r => r.Layer == "CARCASS").Select(r => r.X0).Distinct().OrderBy(x => x).ToList();
+      Func<BuildResult, System.Collections.Generic.List<double>> fillerBottoms = b => b.Drawing.Rects.Where(r => r.Layer == "FILLER" && r.X1 - r.X0 == 20).Select(r => r.Y0).ToList();
+      var fbs = fillerBottoms(br7);
+      Check(fbs.Count == 4 && fbs[0] == 20 && fbs[1] == 20 && fbs[2] == 0 && fbs[3] == 0, "기본: 정면도 마감재는 도어 높이, 내부도 마감재는 바닥까지");
+      var info7 = br7.Info[0]["cab_w"] as System.Collections.Generic.List<object>;
+      Check(info7 != null && info7.All(o => Convert.ToDouble(o) % 5 == 0), "기본: 통 폭 0/5단위");
+      string s1 = t7.Execute(new ToolCall { Name = "set_rule", Args = { { "rule", "rounding.width_split_unit" }, { "value", 0.0 } } }, out bool sc1);
+      Check(sc1 && lb != null && doorWs(lb).Any(w => Math.Abs(w - 393.333333) < 1e-3), "set_rule: 폭 단위 0 → 393.33 (예전처럼)");
+      t7.Execute(new ToolCall { Name = "set_rule", Args = { { "rule", "rounding.width_split_unit" }, { "value", 5.0 }, { "text", "도어·통 폭은 0 또는 5단위로" } } }, out bool sc2);
+      Check(sc2 && doorWs(lb).All(w => w % 5 == 0) && t7.Memory.Notes.Count == 1 && t7.Memory.Notes[0].Text == "도어·통 폭은 0 또는 5단위로", "set_rule: 다시 5단위 + 기억 한 줄로 바꿈");
+      t7.Execute(new ToolCall { Name = "set_rule", Args = { { "rule", "filler.interior_to_floor" }, { "value", 0.0 } } }, out bool sc3);
+      Check(sc3 && fillerBottoms(lb)[2] == 20, "set_rule: 내부도 마감재 도어 높이로");
+      string s4 = t7.Execute(new ToolCall { Name = "set_rule", Args = { { "rule", "filler.interior_to_floor" }, { "value", 2.0 } } }, out bool sc4);
+      Check(!sc4 && s4.Contains("0(도어 높이) 또는 1(바닥까지)"), "set_rule: 0/1 아닌 값 거절");
+      var sr = tools.Definitions().First(d => d.Name == "set_rule");
+      Check(sr.Description.Contains("rounding.width_split_unit") && sr.Description.Contains("filler.interior_to_floor"), "set_rule 설명에 규칙 뜻 포함");
+      Check(new Assistant(new Fake(), t7).StaticPrompt().Contains("set_rule"), "안내문: 그리는 방식 바꾸기는 set_rule");
+      var old = Rules.FromJson("{\"rounding\":{\"height_split_unit\":5}}"); Rules.FillMissing(old.Data, Rules.Default().Data);
+      Check(old.N("rounding.width_split_unit") == 5 && old.N("filler.interior_to_floor") == 1, "예전 규칙 파일에 새 항목 채움");
+      File.Delete(UserMemory.FilePath);
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));

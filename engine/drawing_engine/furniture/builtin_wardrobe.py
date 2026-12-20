@@ -42,33 +42,56 @@ def calc(R, spec):
     T, HEAD = R("material.panel_t"), spec["head_h"]
     NCAB, NDOOR = spec["cabinets"], spec["doors"]
     INNER = W - 2 * F
+    # 통 폭 → 도어 폭 (rounding.width_split_unit 단위): 도어 수가 통 수의 배수면 통마다 나눠서 경계를 맞춤
+    unit = R.get("rounding.width_split_unit", 0)
+    CWS = R.split_width(INNER, NCAB, unit)
+    if unit > 0 and NDOOR % NCAB == 0:
+        DWS = [w for cw in CWS for w in R.split_width(cw, NDOOR // NCAB, unit)]
+    else:
+        DWS = R.split_width(INNER, NDOOR, unit)
     y0, y1, yc0 = BOT, H - TOP, CBOT
     CARC = y1 - yc0                               # 몸통 전체 높이
     SEC_TOT = CARC - (5 * T + HEAD)               # 판 5장 + 머릿장 제외한 옷칸 합
     LOWER = R.round_height(2 * T + SEC_TOT / 2)   # 하부장 높이 (0/5 단위)
+    fb_front = 0 if R.get("filler.front_to_floor", 0) == 1 else y0          # 마감재 아래 끝
+    fb_inner = 0 if R.get("filler.interior_to_floor", 0) == 1 else y0
     return dict(W=W, H=H, F=F, BOT=BOT, TOP=TOP, CBOT=CBOT, T=T, HEAD=HEAD, NCAB=NCAB, NDOOR=NDOOR,
-                INNER=INNER, DW=INNER / NDOOR, CW=INNER / NCAB, y0=y0, y1=y1, yc0=yc0,
-                CARC=CARC, LOWER=LOWER, UPPER=CARC - LOWER)
+                INNER=INNER, DWS=DWS, CWS=CWS, DOOR_X=_edges(F, DWS, unit), CAB_X=_edges(F, CWS, unit),
+                y0=y0, y1=y1, yc0=yc0, CARC=CARC, LOWER=LOWER, UPPER=CARC - LOWER,
+                FB_FRONT=fb_front, FB_INNER=fb_inner)
+
+
+def _edges(start, widths, unit):
+    """폭 목록 → 경계 위치 (단위가 0이면 예전과 같은 F + i × 폭)"""
+    xs = [start]
+    for i, w in enumerate(widths):
+        xs.append(xs[i] + w if unit > 0 else start + (i + 1) * w)
+    return xs
+
+
+def _width_info(ws):
+    """계산 결과에 넣을 폭: 모두 같으면 숫자 하나, 다르면 목록"""
+    return ws if any(abs(w - ws[0]) > 1e-9 for w in ws) else ws[0]
 
 
 def build(d, spec, oy=0):
     R = d.R
     c_ = calc(R, spec)
     W, H, F, BOT, T, HEAD = c_["W"], c_["H"], c_["F"], c_["BOT"], c_["T"], c_["HEAD"]
-    NCAB, NDOOR, DW, CW = c_["NCAB"], c_["NDOOR"], c_["DW"], c_["CW"]
+    NCAB, NDOOR = c_["NCAB"], c_["NDOOR"]
     y0, y1, yc0, LOWER, UPPER = c_["y0"], c_["y1"], c_["yc0"], c_["LOWER"], c_["UPPER"]
     WALL = R("layout.wall_t")
     Y = lambda v: oy + v
 
-    def walls(ox):
+    def walls(ox, fb):
         d.rect("A-WALL", ox - WALL, Y(0), ox, Y(H)); d.rect("A-WALL", ox + W, Y(0), ox + W + WALL, Y(H))
         d.hatch(ox - WALL, Y(0), ox, Y(H)); d.hatch(ox + W, Y(0), ox + W + WALL, Y(H))
         d.line("A-FLOOR", (ox - WALL, Y(0)), (ox + W + WALL, Y(0))); d.line("A-FLOOR", (ox, Y(H)), (ox + W, Y(H)))
-        d.rect("FILLER", ox, Y(y0), ox + F, Y(y1)); d.rect("FILLER", ox + W - F, Y(y0), ox + W, Y(y1))
+        d.rect("FILLER", ox, Y(fb), ox + F, Y(y1)); d.rect("FILLER", ox + W - F, Y(fb), ox + W, Y(y1))
 
     # ---------- 정면도 (도어) ----------
-    walls(0)
-    xs = [F + i * DW for i in range(NDOOR + 1)]
+    walls(0, c_["FB_FRONT"])
+    xs = c_["DOOR_X"]
     for i in range(NDOOR):
         a, b = xs[i], xs[i + 1]
         d.rect("DOOR", a, Y(y0), b, Y(y1))
@@ -81,13 +104,13 @@ def build(d, spec, oy=0):
 
     # ---------- 내부도 (몸통) ----------
     ox = R("layout.interior_offset_x")
-    walls(ox)
+    walls(ox, c_["FB_INNER"])
     yb = yc0 + T; ys_a = yc0 + LOWER - T; ys_b = yc0 + LOWER + T
     yt = y1 - T; yh = yt - HEAD; ys2 = yh - T
     gar = spec.get("garments"); drw = spec.get("drawer")
     lab_dy = R("style.label_above_shelf")
     for c in range(NCAB):
-        L = ox + F + c * CW; Rr = L + CW; il, ir = L + T, Rr - T
+        L = ox + c_["CAB_X"][c]; Rr = ox + c_["CAB_X"][c + 1]; il, ir = L + T, Rr - T
         for args in [(L, yc0, il, y1), (ir, yc0, Rr, y1), (il, yc0, ir, yb), (il, yt, ir, y1),
                      (il, ys_a, ir, ys_a + T), (il, ys_a + T, ir, ys_b)]:   # 분절 경계: 판 2장
             d.rect("CARCASS", args[0], Y(args[1]), args[2], Y(args[3]))
@@ -112,12 +135,12 @@ def build(d, spec, oy=0):
             xd = dr - 30
             d.dim((xd, Y(yb)), (xd, Y(dt)), (xd - 20, Y((yb + dt) / 2)))
             d.dim((xd, Y(dt)), (xd, Y(st)), (xd + 60, Y((dt + st) / 2)))
-    d.chain_top([ox] + [ox + F + c * CW for c in range(NCAB + 1)] + [ox + W], Y(H), (ox, ox + W))
+    d.chain_top([ox] + [ox + x for x in c_["CAB_X"]] + [ox + W], Y(H), (ox, ox + W))
     # 왼쪽: 장 한통 높이 (바닥판·천판 포함)
     d.chain_left(ox - WALL, [0, yc0, ys_a + T, y1, H], (0, H), Y)
     d.title((ox + W / 2, Y(-R("style.title_offset"))), R("labels.interior_title"))
 
-    return dict(id=spec["id"], door_w=DW, cab_w=CW, lower=LOWER, upper=UPPER,
+    return dict(id=spec["id"], door_w=_width_info(c_["DWS"]), cab_w=_width_info(c_["CWS"]), lower=LOWER, upper=UPPER,
                 sec_lower=LOWER - 2 * T, sec_upper=UPPER - 3 * T - HEAD, door_h=y1 - y0)
 
 
@@ -127,23 +150,26 @@ def parts(R, spec):
     T, DT = c["T"], R("door.thickness")
     D = spec.get("depth")                      # 없으면 None → 재단표에 '?'
     p = Parts(spec["id"])
-    iw = c["CW"] - 2 * T                       # 통 안쪽 폭 (바닥·천판·선반)
     n = c["NCAB"]
     # 도어·마감재
-    p.panel("도어", DT, c["DW"], c["y1"] - c["y0"], c["NDOOR"], "여닫이")
-    p.panel("마감재", None, c["F"], c["y1"] - c["y0"], 2, "양옆, 두께·깊이 현장 확인")
+    for w in c["DWS"]:
+        p.panel("도어", DT, w, c["y1"] - c["y0"], 1, "여닫이")
+    p.panel("마감재", None, c["F"], c["y1"] - min(c["FB_FRONT"], c["FB_INNER"]), 2, "양옆, 두께·깊이 현장 확인")
     p.hw("경첩", None, c["NDOOR"], "도어 수 기준 — 도어당 경첩 수(높이에 따라 3~4개)를 곱해서 발주")
     # 몸통: 통마다 하부장 / 상부장 (분절)
+    iws = [w - 2 * T for w in c["CWS"]]       # 통 안쪽 폭 (바닥·천판·선반)
     p.panel("하부장 측판", T, D, c["LOWER"], 2 * n)
-    p.panel("하부장 바닥판·천판", T, iw, D, 2 * n)
+    for iw in iws: p.panel("하부장 바닥판·천판", T, iw, D, 2)
     p.panel("상부장 측판", T, D, c["UPPER"], 2 * n)
-    p.panel("상부장 바닥판·천판", T, iw, D, 2 * n)
-    p.panel("이동선반", T, iw, D, n, "머릿장 아래, 깊이 조정 가능")
-    p.hw("옷봉", iw, 2 * n, "통마다 상·하 1개, 길이 = 통 안쪽 폭")
+    for iw in iws: p.panel("상부장 바닥판·천판", T, iw, D, 2)
+    for iw in iws: p.panel("이동선반", T, iw, D, 1, "머릿장 아래, 깊이 조정 가능")
+    for iw in dict.fromkeys(iws):
+        p.hw("옷봉", iw, 2 * iws.count(iw), "통마다 상·하 1개, 길이 = 통 안쪽 폭")
     p.hw("옷봉 브라켓", None, 4 * n)
     drw = spec.get("drawer")
     if drw:
         fill = R("drawer.side_filler")
+        iw = iws[drw["cabinet"] - 1]
         p.panel("서랍 위 선반", T, iw, D, 1, "손 넣는 공간 위")
         p.panel("서랍 도어", DT, iw - 2 * fill, drw["h"], 1, "언더레일")
         p.panel("서랍 옆 마감재", None, fill, drw["h"], 2, "경첩 간섭 회피")

@@ -105,3 +105,39 @@ if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):
             f(); print("통과:", k)
+
+
+def _builtin(w=2400, cabinets=3, doors=6):
+    return {"furniture": [{"id": "a", "type": "builtin_wardrobe", "wall_w": w, "wall_h": 2340,
+                           "depth": 600, "cabinets": cabinets, "doors": doors}]}
+
+
+def test_width_split_unit_5():
+    res = build(project=_builtin())
+    doors = [r[3] - r[1] for r in res.drawing.G["rects"] if r[0] == "DOOR"]
+    assert len(doors) == 6 and all(w % 5 == 0 for w in doors) and sum(doors) == 2360
+    assert max(doors) - min(doors) <= 5
+    assert all(w % 5 == 0 for w in res.info[0]["cab_w"])
+
+
+def test_width_split_unit_off_and_residue():
+    r = copy.deepcopy(RULES); r["rounding"]["width_split_unit"] = 0
+    assert abs(build(rules=r, project=_builtin()).info[0]["door_w"] - 393.333333) < 1e-3
+    # 5로 안 나누어떨어지는 폭: 나머지는 마지막 칸에
+    info = build(project=_builtin(w=2403)).info[0]
+    assert sum(info["door_w"]) == 2363 and info["door_w"][-1] % 5 == 3
+
+
+def test_filler_to_floor():
+    res = build(project=_builtin())
+    fill = [r for r in res.drawing.G["rects"] if r[0] == "FILLER"]
+    assert [f[2] for f in fill] == [20, 20, 0, 0]          # 정면도: 도어 높이, 내부도: 바닥까지
+    r = copy.deepcopy(RULES); r["filler"]["interior_to_floor"] = 0; r["filler"]["front_to_floor"] = 1
+    fill = [f for f in build(rules=r, project=_builtin()).drawing.G["rects"] if f[0] == "FILLER"]
+    assert [f[2] for f in fill] == [0, 0, 20, 20]
+
+
+def test_eq_width_unit_for_hinged():
+    r = copy.deepcopy(RULES); r["rounding"]["eq_width_unit"] = 5
+    _, (_, f2) = build(rules=r)
+    assert sum(f2["cab_w"]) == 2923 and all(w % 5 == 0 for w in f2["cab_w"][:-1])

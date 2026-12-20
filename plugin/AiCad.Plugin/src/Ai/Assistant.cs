@@ -60,7 +60,11 @@ namespace AiCad.Ai
             sb.Append("## 작도 규칙 (엔진이 자동 적용)\n");
             sb.Append($"- 몸통 {Num(R.N("material.panel_t"))}T, 도어 {Num(R.N("door.thickness"))}T\n");
             sb.Append($"- 몸통만 바닥에서 {Num(R.N("clearance.carcass_floor"))} 띄움, 도어는 바닥 {Num(R.N("clearance.door_floor"))}·천장 {Num(R.N("clearance.door_ceiling"))}\n");
-            sb.Append($"- 장 높이 {Num(R.N("rounding.height_split_unit"))} 단위 분절, EQ 가로 분할은 정수 + 나머지 한 칸에\n");
+            sb.Append($"- 장 높이 {Num(R.N("rounding.height_split_unit"))} 단위 분절, 여닫이장 EQ 가로 분할 {Num(R.NOr("rounding.eq_width_unit", 1))} 단위 + 나머지 한 칸에\n");
+            double wu = R.NOr("rounding.width_split_unit", 0);
+            sb.Append(wu > 0 ? $"- 붙박이장 도어·통 폭은 {Num(wu)} 단위로 나눔 (칸끼리 차이 최대 {Num(wu)})\n" : "- 붙박이장 도어·통 폭은 소수점 그대로 똑같이 나눔\n");
+            sb.Append($"- 양옆 마감재(휠라) 아래 끝: 정면도 {(R.NOr("filler.front_to_floor", 0) == 1 ? "바닥까지" : "도어 높이")}, 내부도 {(R.NOr("filler.interior_to_floor", 0) == 1 ? "바닥까지" : "도어 높이")}\n");
+            sb.Append("- 이런 그리는 방식(폭 나누는 단위, 마감재 높이, 띄움 치수 등)을 바꿔 달라고 하면 set_rule로 바로 바꾼다. 규칙 목록에 정말 없는 것만 못 한다고 말한다.\n");
             sb.Append($"- 서랍: 손 넣는 공간 {Num(R.N("drawer.hand_space"))} + 몸통 두께 선반, 양옆 마감재 {Num(R.N("drawer.side_filler"))}\n");
             sb.Append("- 상하 분절 경계는 판 2장, 장 높이 치수는 바닥판·천판 포함\n");
             sb.Append("\n## 기억\n");
@@ -194,7 +198,7 @@ namespace AiCad.Ai
         }
 
         private static bool IsEdit(string name)
-            => name == "update_furniture" || name == "remove_furniture" || name == "new_drawing" || name == "remember" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
+            => name == "update_furniture" || name == "remove_furniture" || name == "new_drawing" || name == "remember" || name == "set_rule" || name == "forget" || name == "save_symbol" || name == "reset_symbol" || (name.StartsWith("add_", StringComparison.Ordinal) && FurnitureTypes.All.ContainsKey(name.Substring(4)));
 
         private static readonly Dictionary<string, string> CalcLabels = new Dictionary<string, string>
         {
@@ -276,6 +280,10 @@ namespace AiCad.Ai
                 case "get_selection": return "› 도면에서 선택한 가구 확인";
                 case "new_drawing": return "› 새 도면 만들기: " + (c.Args.TryGetValue("name", out object nm) ? Convert.ToString(nm, CultureInfo.InvariantCulture) : "");
                 case "remember": return "› 기억: " + (c.Args.TryGetValue("text", out object tx) ? Convert.ToString(tx, CultureInfo.InvariantCulture) : "");
+                case "set_rule":
+                    string rt = c.Args.TryGetValue("text", out object st) && st != null ? Convert.ToString(st, CultureInfo.InvariantCulture) : "";
+                    if (rt.Length == 0) rt = (c.Args.TryGetValue("rule", out object rr) ? Convert.ToString(rr, CultureInfo.InvariantCulture) : "") + " → " + (c.Args.TryGetValue("value", out object rv) ? ValueText(rv) : "");
+                    return "› 작도 규칙 바꾸기: " + rt;
                 case "forget": return "› 기억 지우기: " + (c.Args.TryGetValue("number", out object nb) ? ValueText(nb) + "번" : "");
                 case "save_symbol": return "› 선택한 모양을 내 기호로 저장" + (c.Args.TryGetValue("label", out object lb) ? $": {lb}" : "");
                 case "reset_symbol": return "› 내 기호를 기본 모양으로";

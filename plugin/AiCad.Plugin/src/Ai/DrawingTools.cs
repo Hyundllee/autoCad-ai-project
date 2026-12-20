@@ -124,10 +124,24 @@ namespace AiCad.Ai
             var nums = Rules.AdjustableNumbers();
             defs.Add(new ToolDef
             {
+                Name = "set_rule",
+                Description = "작도 규칙 값 바꾸기 → 모든 가구를 바로 다시 그린다 (다음 대화·다른 도면에도 계속 적용, 기억 목록에 남음). " +
+                              "사용자가 도면 그리는 방식을 바꿔 달라고 하면(예: 도어 폭을 0/5단위로, 내부도 마감재를 바닥까지) '못 한다'고 하지 말고 이것을 쓴다. 주요 규칙: " +
+                              string.Join(" / ", Rules.Help.Where(kv => nums.ContainsKey(kv.Key))
+                                                           .Select(kv => $"{kv.Key}={Num(nums[kv.Key])}: {kv.Value}")),
+                Schema = Obj(new Dictionary<string, object>
+                {
+                    { "rule", Str("바꿀 규칙 경로 (위 목록 또는 remember 도구 설명의 목록)") },
+                    { "value", new Dictionary<string, object> { { "type", "number" }, { "description", "새 값" } } },
+                    { "text", Str("기억 목록에 남길 한 줄 (예: 도어·통 폭은 0 또는 5단위로). 없으면 자동") },
+                }, new List<object> { "rule", "value" }),
+            });
+            defs.Add(new ToolDef
+            {
                 Name = "remember",
                 Description = "사용자가 '기억해', '앞으로 항상'이라고 한 규칙을 저장 (다음 대화·다른 도면에도 적용). " +
-                              "작도 규칙 숫자를 바꾸는 것이면 rule·value도 넣는다. 바꿀 수 있는 규칙(지금 값): " +
-                              string.Join(", ", nums.Select(kv => $"{kv.Key}={kv.Value.ToString("0.###", CultureInfo.InvariantCulture)}")) +
+                              "작도 규칙 숫자를 바꾸는 것이면 rule·value도 넣는다 (set_rule과 같음). 바꿀 수 있는 규칙(지금 값): " +
+                              string.Join(", ", nums.Select(kv => $"{kv.Key}={Num(kv.Value)}")) +
                               ". 가구 사양 기본값(예: 서랍 높이 250)은 rule 없이 text만 (다음부터 그 값으로 넣는다).",
                 Schema = Obj(new Dictionary<string, object>
                 {
@@ -166,6 +180,8 @@ namespace AiCad.Ai
             return defs;
         }
 
+        private static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
         private static Dictionary<string, object> Obj(Dictionary<string, object> props, List<object> req)
             => new Dictionary<string, object> { { "type", "object" }, { "properties", props }, { "required", req } };
 
@@ -187,6 +203,7 @@ namespace AiCad.Ai
                     case "get_selection": return Selection();
                     case "new_drawing": return NewDrawing(call.Args);
                     case "remember": return Remember(call.Args, out changed);
+                    case "set_rule": return SetRule(call.Args, out changed);
                     case "forget": return Forget(call.Args, out changed);
                     case "save_symbol": return SaveSymbol(call.Args, out changed);
                     case "reset_symbol": return ResetSymbol(call.Args, out changed);
@@ -362,6 +379,8 @@ namespace AiCad.Ai
                 try { value = Convert.ToDouble(v, CultureInfo.InvariantCulture); }
                 catch (FormatException) { return Fail("value는 숫자여야 합니다"); }
                 if (value < 0 || value > 10000) return Fail("value는 0~10000 사이여야 합니다");
+                string bad = Rules.CheckValue(rule, value.Value);
+                if (bad != null) return Fail(bad);
                 // 같은 규칙을 전에 정했으면 그 기억은 새 것으로 바꾼다
                 Memory.Notes.RemoveAll(n => n.Rule == rule);
                 // 바꾼 규칙으로 지금 가구들이 그려지는지 먼저 확인
@@ -371,6 +390,21 @@ namespace AiCad.Ai
             Memory.Notes.Add(new UserMemory.Note { Text = text, Rule = rule.Length > 0 ? rule : null, Value = value });
             changed = MemoryChanged() && rule.Length > 0;
             return Ok(new Dictionary<string, object> { { "remembered", text }, { "number", Memory.Notes.Count }, { "redrawn", changed } });
+        }
+
+        /// <summary>작도 규칙 바꾸기 = 규칙이 있는 기억 (text가 없으면 규칙 설명으로 만든다)</summary>
+        private string SetRule(Dictionary<string, object> args, out bool changed)
+        {
+            var a = new Dictionary<string, object>(args);
+            string rule = a.TryGetValue("rule", out object r) && r != null ? Convert.ToString(r, CultureInfo.InvariantCulture).Trim() : "";
+            string text = a.TryGetValue("text", out object t) && t != null ? Convert.ToString(t, CultureInfo.InvariantCulture).Trim() : "";
+            if (text.Length == 0)
+            {
+                string v = a.TryGetValue("value", out object vv) && vv != null ? Convert.ToString(vv, CultureInfo.InvariantCulture) : "?";
+                text = (Rules.Help.TryGetValue(rule, out string h) ? h.Split('.')[0] : rule) + " = " + v;
+                a["text"] = text;
+            }
+            return Remember(a, out changed);
         }
 
         private string Forget(Dictionary<string, object> args, out bool changed)
