@@ -144,8 +144,10 @@ namespace AiCad.Engine
             d.ChainLeft(ox - WALL, new[] { 0, cy0, cy0 + LOW, dy1, B_H }, 0, B_H, Y);
             d.Title(ox + B_W / 2, Y(-R.N("style.title_offset")), $"몸통 도면  {I(T)}T / 이동선반 장마다 {NSH}개 EQ");
 
+            if (!d.Overlay)   // 겹쳐 그린 가구는 TOP VIEW 생략
+            {
             // ---------- TOP VIEW (도어 도면 아래, 뒷벽이 위) ----------
-            ox = 0; double PY = oy - R.N("layout.topview_offset_y"); Func<double, double> P = v => PY - v;
+            ox = 0; double PY = oy - R.N("layout.topview_offset_y") - d.BelowExtra; Func<double, double> P = v => PY - v;
             double CD = c.CD;
             var walls3 = new[] { new[] { ox - WALL, P(0), ox + B_W + WALL, P(-WALL) },
                                  new[] { ox - WALL, P(B_D), ox, P(0) }, new[] { ox + B_W, P(B_D), ox + B_W + WALL, P(0) } };
@@ -175,6 +177,8 @@ namespace AiCad.Engine
             d.ChainTop(top3, P(-WALL), ox, ox + B_W);
             d.ChainLeft(ox - WALL, new[] { 0, CD, B_D }, 0, B_D, P);
             d.Title(ox + B_W / 2, P(B_D) - 350, $"TOP VIEW  D{I(B_D)} (몸통 {I(CD)} + 도어 {I(DT)}T)");
+
+            }
 
             var dwl = c.dw.ConvertAll(x => (object)(double)x); var cwl = c.cw.ConvertAll(x => (object)(double)x);
             return new Dictionary<string, object>

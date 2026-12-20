@@ -82,6 +82,19 @@ namespace AiCad.Engine
                 try { specs.Add(Schema.Validate(spec, FurnitureTypes.All[t])); }
                 catch (SpecError e) { errors.AddRange(e.Errors); }
             }
+            var seen = new HashSet<string>();
+            foreach (var s in specs)
+            {
+                string id = Convert.ToString(s["id"], CultureInfo.InvariantCulture);
+                if (s.TryGetValue("place_with", out object pw) && pw != null)
+                {
+                    string w = Convert.ToString(pw, CultureInfo.InvariantCulture);
+                    if (w == id) errors.Add($"[{id}] place_with: 자기 자신과는 겹쳐 그릴 수 없습니다");
+                    else if (!seen.Contains(w))
+                        errors.Add($"[{id}] place_with: '{w}'는 이 가구보다 먼저 그린 가구 id여야 합니다 (지금 가구: {string.Join(", ", seen)})");
+                }
+                seen.Add(id);
+            }
             if (errors.Count > 0) throw new SpecError(errors);
             return specs;
         }
@@ -107,20 +120,31 @@ namespace AiCad.Engine
             double gap = rules.N("layout.furniture_spacing_y");
             var res = new BuildResult { Drawing = canvas.D, Specs = specs };
             double oy = 0, prevMin = 0;
+            var placed = new Dictionary<string, double>();   // 가구 id → 바닥 y
             for (int i = 0; i < specs.Count; i++)
             {
                 var ft = FurnitureTypes.All[Convert.ToString(specs[i]["type"], CultureInfo.InvariantCulture)];
                 canvas.Owner = Convert.ToString(specs[i]["id"], CultureInfo.InvariantCulture);
                 canvas.Part = null;
-                if (i > 0)
+                string with = specs[i].TryGetValue("place_with", out object pw) && pw != null ? Convert.ToString(pw, CultureInfo.InvariantCulture) : null;
+                bool overlay = !string.IsNullOrEmpty(with) && placed.ContainsKey(with);
+                canvas.Overlay = overlay;
+                canvas.DimBottom = specs[i].TryGetValue("dim_side", out object ds) && Convert.ToString(ds, CultureInfo.InvariantCulture) == "bottom";
+                double keepOy = oy;
+                if (overlay) oy = placed[with];   // 같은 정면도: 먼저 그린 가구와 같은 바닥
+                else if (i > 0)
                 {
                     // 기본은 layout.furniture_spacing_y 간격. 위 가구가 아래로 길면(TOP VIEW 등) 겹치지 않게 더 내린다
                     double top = (specs[i].TryGetValue("wall_h", out object wh) ? Convert.ToDouble(wh, CultureInfo.InvariantCulture) : 2400) + 450;
                     oy = Math.Min(oy - gap, prevMin - 600 - top);
                 }
+                canvas.FloorY = oy;
+                placed[canvas.Owner] = oy;
                 res.Info.Add(ft.Build(canvas, specs[i], oy));
                 res.Parts.Add(ft.Parts(rules, specs[i]));
-                prevMin = MinY(canvas.D, canvas.Owner, oy);
+                prevMin = overlay ? Math.Min(prevMin, MinY(canvas.D, canvas.Owner, oy)) : MinY(canvas.D, canvas.Owner, oy);
+                if (overlay) oy = Math.Min(keepOy, oy);
+                canvas.Overlay = false; canvas.DimBottom = false;
             }
             return res;
         }

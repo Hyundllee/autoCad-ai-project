@@ -130,12 +130,29 @@ namespace AiCad.Engine
             return outd;
         }
 
+        /// <summary>모든 가구에 공통인 배치 항목 (치수 위치, 겹쳐 그리기)</summary>
+        public static readonly Dictionary<string, Param> Common = new Dictionary<string, Param>
+        {
+            { "dim_side", WithEnum(Param.P("string", "가로 폭 치수 위치: top = 천장 위(기본), bottom = 바닥 아래", required: false), "top", "bottom") },
+            { "place_with", Param.P("string", "이 가구를 겹쳐 그릴 가구 id (같은 정면도·내부도에 함께, 예: 상부장을 하부장 도면에)", required: false,
+                                    note: "먼저 그린 가구 id. 벽·바닥·TOP VIEW는 그 가구 것을 쓰고, 높이 치수는 먼저 그린 가구 것과 합쳐 한 줄로") },
+        };
+
+        private static Param WithEnum(Param p, params string[] v) { p.Enum = v.Cast<object>().ToList(); return p; }
+
+        private static Dictionary<string, Param> WithCommon(Dictionary<string, Param> pars)
+        {
+            var d = new Dictionary<string, Param>(pars);
+            foreach (var kv in Common) if (!d.ContainsKey(kv.Key)) d[kv.Key] = kv.Value;
+            return d;
+        }
+
         /// <summary>가구 사양을 검사하고 기본값을 채운 새 사양을 돌려준다. 문제가 있으면 SpecError.</summary>
         public static Dictionary<string, object> Validate(Dictionary<string, object> spec, IFurnitureType ft)
         {
             var errors = new List<string>();
             string sid = spec.TryGetValue("id", out object idv) && idv is string ids && ids.Length > 0 ? ids : "(id 없음)";
-            var outd = Fill(spec, ft.Params, "", errors);
+            var outd = Fill(spec, WithCommon(ft.Params), "", errors);
             if (errors.Count == 0) errors.AddRange(ft.Check(outd));
             if (errors.Count > 0) throw new SpecError(errors.Select(e => $"[{sid}] {e}").ToList());
             return outd;
@@ -173,7 +190,7 @@ namespace AiCad.Engine
             {
                 { "id", new Dictionary<string, object> { { "type", "string" }, { "description", "가구 이름 (예: 가구1, 안방 붙박이장). 도면 안에서 겹치면 안 됨" } } },
             };
-            foreach (var kv in ft.Params) props[kv.Key] = ToJsonSchema(kv.Value);
+            foreach (var kv in WithCommon(ft.Params)) props[kv.Key] = ToJsonSchema(kv.Value);
             var req = new List<object> { "id" };
             if (!allOptional) req.AddRange(ft.Params.Where(kv => kv.Value.Required).Select(kv => (object)kv.Key));
             return new Dictionary<string, object> { { "type", "object" }, { "properties", props }, { "required", req } };

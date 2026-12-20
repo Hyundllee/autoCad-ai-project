@@ -472,7 +472,7 @@ namespace AiCad.Engine
                 double L = ox + m.X0, Rr = ox + m.X1, il = L + T, ir = Rr - T;
                 innerXs.Add(Rr);
                 d.SetPart(IV, cn, m.Label);
-                d.Text((L + Rr) / 2, Y(-90), $"{m.Label}{(m.Count > 1 && m.Kind == "drawer" ? $" {m.Count}단" : "")}");
+                d.Text((L + Rr) / 2, d.Overlay ? Y(c.DB - 90) : Y(-90), $"{m.Label}{(m.Count > 1 && m.Kind == "drawer" ? $" {m.Count}단" : "")}");
                 if (m.Kind == "filler") { d.SetPart(IV, cn, "휠라"); d.Rect("FILLER", L, Y(c.Mode == "base" ? 0 : c.CB), Rr, Y(c.CT)); continue; }
                 if (!m.Box) { SpaceMark(IV, cn, L, Rr, c.Mode == "base" ? 0 : c.CB, c.CT, m.Label); continue; }
                 double cb = c.CB, ct = c.CT;
@@ -538,8 +538,9 @@ namespace AiCad.Engine
             d.ChainLeft(ox - WALL, leftI, 0, H, Y);
             d.Title(ox + W / 2, titleY, $"{Label} {R.S("labels.interior_title")}  몸통 {Canvas.Fmt(T)}T · 깊이 {Canvas.Fmt(c.D)}");
 
-            // ---------- TOP VIEW (도어 도면 아래, 뒷벽이 위) ----------
-            double py = oy - R.N("layout.topview_offset_y") - (c.Mode == "base" ? 0 : 0);
+            // ---------- TOP VIEW (도어 도면 아래, 뒷벽이 위) — 겹쳐 그린 가구는 먼저 그린 가구의 TOP VIEW를 쓴다 ----------
+            if (!d.Overlay) {
+            double py = oy - R.N("layout.topview_offset_y") - d.BelowExtra;
             Func<double, double> Pz = v => py - v;
             double dd = c.D + c.DT, wl = c.WingL, wr = c.WingR;
             d.SetPart(TV, 0, "벽");
@@ -587,6 +588,7 @@ namespace AiCad.Engine
             d.Part = keep;
             d.Title(W / 2, Pz(Math.Max(maxT, wr)) - 350, $"TOP VIEW  날개벽 왼쪽 {Canvas.Fmt(wl)} · 오른쪽 {Canvas.Fmt(wr)}" +
                     (c.Mode == "base" ? $" · 상판 깊이 {Canvas.Fmt(c.TopD)}" : "") + $" · 몸통 {Canvas.Fmt(c.D)} + 도어 {Canvas.Fmt(c.DT)}T");
+            }
 
             // ---------- 계산 결과 ----------
             var info = new Dictionary<string, object>

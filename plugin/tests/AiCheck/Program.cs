@@ -278,6 +278,27 @@ class P {
       var ksch = (System.Collections.Generic.Dictionary<string, object>)t8.Definitions().First(dd => dd.Name == "add_kitchen_lower").Schema["properties"];
       Check(MiniJson.Serialize(ksch["modules"]).Contains("\"enum\":[\"door\",\"drawer\",\"sink\",\"dishwasher\""), "칸 종류 목록이 도구 입력 형식에 들어감");
     }
+    Console.WriteLine("[치수 위치 · 한 정면도에 겹쳐 그리기]");
+    {
+      var t9 = new DrawingTools(Project.FromJson(File.ReadAllText(System.IO.Path.Combine(a[1], "engine", "projects", "kitchen_sample.json"))), Rules.Default());
+      BuildResult b9 = null; t9.OnChanged = (pp, b) => b9 = b;
+      t9.Execute(new ToolCall { Name = "update_furniture", Args = { { "id", "주방 하부장" }, { "changes", new System.Collections.Generic.Dictionary<string, object> { { "dim_side", "bottom" } } } } }, out bool d1);
+      var hd = b9.Drawing.Dims.Where(x => Math.Abs(x.P.Y - x.Q.Y) < 1e-6 && x.P.X >= 0 && x.P.X < 3100 && x.P.Y > -500).ToList();
+      Check(d1 && hd.Count > 0 && hd.All(x => x.P.Y == 0 && x.Loc.Y < 0), "dim_side bottom: 정면도 가로 치수가 바닥 아래로");
+      var up9 = MiniJson.Parse("{\"id\":\"주방 상부장\",\"wall_w\":3035,\"wall_h\":2300,\"body_h\":720,\"place_with\":\"주방 하부장\",\"dim_side\":\"top\",\"modules\":[{\"kind\":\"door\",\"w\":1445},{\"kind\":\"hood\",\"w\":800},{\"kind\":\"flap\",\"w\":750}]}") as System.Collections.Generic.Dictionary<string, object>;
+      t9.Execute(new ToolCall { Name = "add_kitchen_upper", Args = up9 }, out bool d2);
+      var upRects = b9.Drawing.Rects.Where(r => r.Owner == "주방 상부장").ToList();
+      Check(d2 && upRects.Min(r => r.Y0) >= 1500 && upRects.Max(r => r.Y1) <= 2300 && !upRects.Any(r => r.Layer == "A-WALL"), "place_with: 상부장이 하부장 정면도 안에 (벽은 다시 안 그림)");
+      var topDims = b9.Drawing.Dims.Where(x => x.Owner == "주방 상부장" && Math.Abs(x.P.Y - x.Q.Y) < 1e-6 && x.P.X < 3100).ToList();
+      Check(topDims.Count > 0 && topDims.All(x => x.P.Y == 2300 && x.Loc.Y > 2300), "상부장 가로 치수는 천장 위, 하부장은 바닥 아래");
+      var leftH = b9.Drawing.Dims.Where(x => x.P.X == -100 && x.Q.X == -100 && Math.Min(x.P.Y, x.Q.Y) >= 0).Select(x => Math.Round(Math.Abs(x.Q.Y - x.P.Y))).ToList();
+      Check(string.Join(",", leftH.OrderBy(v => v)) == "12,25,150,678,715,720,2300", "높이 치수 한 줄로 합침: " + string.Join(",", leftH));
+      Check(!b9.Drawing.Texts.Any(x => x.Owner == "주방 상부장" && x.S.StartsWith("TOP VIEW")), "겹친 가구는 TOP VIEW 생략");
+      var bad9 = MiniJson.Clone(up9) as System.Collections.Generic.Dictionary<string, object>; bad9["id"] = "x"; bad9["place_with"] = "없는가구";
+      string r9 = t9.Execute(new ToolCall { Name = "add_kitchen_upper", Args = bad9 }, out bool d3);
+      Check(!d3 && r9.Contains("먼저 그린 가구 id"), "place_with: 없는 가구면 안내");
+      Check(MiniJson.Serialize(t9.Definitions().First(dd => dd.Name == "add_builtin_wardrobe").Schema).Contains("dim_side"), "모든 가구 도구에 dim_side·place_with");
+    }
     Console.WriteLine("[도구 정의]");
     var defs = tools.Definitions();
     Console.WriteLine("    " + string.Join(", ", defs.Select(d => d.Name)));

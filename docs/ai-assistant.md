@@ -33,6 +33,7 @@
 | `add_kitchen_lower` / `add_kitchen_upper` | 주방 하부장 / 상부장 추가 — 칸 목록 ([modular-furniture.md](modular-furniture.md)) (0.8.0) |
 | `add_tall_cabinet` / `add_shoe_cabinet` / `add_storage_cabinet` | 키큰장·냉장고장 / 신발장 / 일반 수납장 추가 (0.8.0) |
 | `add_modular_cabinet` | 범용 모듈형 가구 — 다른 종류에 맞지 않는 장 (0.8.0) |
+| (모든 가구 공통) `dim_side` · `place_with` | 가로 치수 위/바닥, 다른 가구와 한 정면도에 겹쳐 그리기 (0.9.0) |
 | `update_furniture` | 기존 가구의 일부 값 수정 (`changes`에 바꿀 항목만) |
 | `remove_furniture` | 가구 삭제 (사용자가 분명히 원할 때만) |
 | `get_cutlist` | 재단표 |

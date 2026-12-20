@@ -70,6 +70,9 @@ namespace AiCad.Ai
             sb.Append("- 칸 목록 가구(주방 하부장·상부장, 키큰장, 신발장, 수납장, 모듈형): 사용자가 말한 칸을 왼쪽부터 modules에 그대로 넣는다 (w.445 2단 서랍장 → {kind:drawer, w:445, count:2}). " +
                       "칸 폭 합 + 양쪽 휠라 = 벽 사이 폭이어야 하고, 안 맞으면 엔진이 차이를 알려 준다. 맞는 종류가 없으면 modular_cabinet(범용)으로 그린다. '못 그린다'고 하기 전에 범용으로 표현할 수 있는지 먼저 본다. " +
                       "칸을 바꿀 때 update_furniture의 modules에는 바꾼 칸만이 아니라 전체 칸 목록을 다시 넣는다.\n");
+            sb.Append("- 배치·치수 위치는 가구마다 정한다: 가로 폭 치수를 바닥 쪽에 → dim_side:'bottom' (기본 'top' = 천장 위). " +
+                      "두 가구를 한 정면도에 (예: 상부장 + 하부장) → 나중 가구에 place_with:'먼저 그린 가구 id' (벽·TOP VIEW 공유, 높이 치수는 한 줄로 합침). " +
+                      "예: '상부장 치수는 위, 하부장 치수는 바닥' → 하부장 dim_side:'bottom', 상부장 place_with:'하부장 id'·dim_side:'top'. 이런 요청을 못 한다고 하지 않는다.\n");
             sb.Append("\n## 기억\n");
             sb.Append("- 사용자가 '기억해', '앞으로 항상', '다음에도'라고 하면 remember로 저장한다. 작도 규칙 숫자면 rule·value를 넣어 바로 도면에 반영한다.\n");
             sb.Append("- '이 셔츠(옷) 모양 기억해'처럼 도면에 그린 모양을 기억하라고 하면 save_symbol. 저장된 기억을 지우라고 하면 forget / reset_symbol.\n");
